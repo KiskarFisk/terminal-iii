@@ -1,0 +1,128 @@
+class_name Terminal
+extends Node3D
+## A terminal in the building: a desk and monitor built from boxes, whose screen
+## shows TERMINAL's display pipeline rendered into an off-screen viewport.
+## The screen faces +Z. Only terminals near the player render live (design
+## specification section 4.3); distant screens keep their last frame.
+
+const SCREEN_RESOLUTION := 1024
+const SCREEN_SIZE := 0.32
+const SCREEN_CENTRE := Vector3(0.0, 0.96, 0.162)
+## Distance of the locked view from the screen; the screen fills most of the view.
+const VIEW_DISTANCE := 0.3
+const LIVE_DISTANCE := 12.0
+const CASING_LAYER := 2
+
+var designation := "TERMINAL"
+var phosphor_name := "P39"
+var console := Console.new()
+var interpreter: CommandInterpreter
+
+var _screen_viewport := SubViewport.new()
+var _display := DisplayController.new()
+var _viewports: Array[Node] = []
+var _live := true
+
+
+func _ready() -> void:
+	console.designation = designation
+	add_child(console)
+	interpreter = CommandInterpreter.new(console)
+
+	_screen_viewport.size = Vector2i(SCREEN_RESOLUTION, SCREEN_RESOLUTION)
+	_screen_viewport.disable_3d = true
+	_screen_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(_screen_viewport)
+	_display.text_buffer = console.text_buffer
+	_display.phosphor_name = phosphor_name
+	_screen_viewport.add_child(_display)
+	_display.set_face(Vector2.ZERO, Vector2(SCREEN_RESOLUTION, SCREEN_RESOLUTION))
+	_viewports = find_children("*", "SubViewport", true, false)
+
+	_build_model()
+
+
+func view_transform() -> Transform3D:
+	var screen := global_transform * SCREEN_CENTRE
+	var eye := screen + global_basis.z * VIEW_DISTANCE
+	return Transform3D(Basis.looking_at(screen - eye, Vector3.UP), eye)
+
+
+func _process(_delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return
+	var live := camera.global_position.distance_to(global_position) < LIVE_DISTANCE
+	if live == _live:
+		return
+	_live = live
+	var mode := SubViewport.UPDATE_ALWAYS if live else SubViewport.UPDATE_DISABLED
+	for viewport: SubViewport in _viewports:
+		viewport.render_target_update_mode = mode
+
+
+static func _box(size: Vector3, colour: Color, position: Vector3) -> MeshInstance3D:
+	var box := BoxMesh.new()
+	box.size = size
+	var material := StandardMaterial3D.new()
+	material.albedo_color = colour
+	box.material = material
+	var instance := MeshInstance3D.new()
+	instance.mesh = box
+	instance.position = position
+	return instance
+
+
+func _build_model() -> void:
+	add_child(_box(Vector3(1.2, 0.75, 0.7), Color(0.35, 0.34, 0.31), Vector3(0.0, 0.375, 0.0)))
+	# The monitor and keyboard sit on a render layer the screen's own glow does not light;
+	# a light source that close would flood its own casing.
+	for part in [
+		_box(Vector3(0.45, 0.42, 0.42), Color(0.6, 0.58, 0.52), Vector3(0.0, 0.96, -0.05)),
+		_box(Vector3(0.5, 0.03, 0.18), Color(0.5, 0.49, 0.45), Vector3(0.0, 0.765, 0.22)),
+	]:
+		part.layers = CASING_LAYER
+		add_child(part)
+
+	var screen_mesh := QuadMesh.new()
+	screen_mesh.size = Vector2(SCREEN_SIZE, SCREEN_SIZE)
+	var screen_material := StandardMaterial3D.new()
+	screen_material.albedo_color = Color.BLACK
+	screen_material.roughness = 0.35
+	screen_material.emission_enabled = true
+	screen_material.emission = Color.WHITE
+	screen_material.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	screen_material.emission_texture = _screen_viewport.get_texture()
+	screen_material.emission_energy_multiplier = 1.2
+	screen_mesh.material = screen_material
+	var screen := MeshInstance3D.new()
+	screen.mesh = screen_mesh
+	screen.position = SCREEN_CENTRE
+	screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(screen)
+
+	var phosphor := _phosphor_colour()
+	var glow := OmniLight3D.new()
+	glow.position = SCREEN_CENTRE + Vector3(0.0, 0.0, 0.5)
+	glow.light_color = phosphor
+	glow.light_energy = 0.12
+	glow.omni_range = 2.0
+	glow.light_specular = 0.0
+	glow.light_cull_mask = ~CASING_LAYER
+	add_child(glow)
+
+	var body := StaticBody3D.new()
+	body.set_meta("terminal", self)
+	var shape := CollisionShape3D.new()
+	var box_shape := BoxShape3D.new()
+	box_shape.size = Vector3(1.2, 1.17, 0.7)
+	shape.shape = box_shape
+	shape.position = Vector3(0.0, 0.585, 0.0)
+	body.add_child(shape)
+	add_child(body)
+
+
+func _phosphor_colour() -> Color:
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(DisplayController.PHOSPHOR_PATH))
+	var rgb: Array = parsed["phosphors"][phosphor_name]["linear_rgb"]
+	return Color(rgb[0], rgb[1], rgb[2]).linear_to_srgb()

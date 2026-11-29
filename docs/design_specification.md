@@ -270,6 +270,10 @@ Within its footprint, each area is carved into corridors and rooms. Connection c
 
 Further shapes (such as octagonal rooms or rooms with columns) can be added the same way: a reserved block with its own geometry and fixed entry points.
 
+**Dead ends.** Short spurs are removed: a dead end two nodes long or shorter, measured from the junction it leaves (a node with three or more ways out, or a room), is closed. Removal repeats until none remain. Longer dead ends are kept.
+
+**Plan viewer.** `source/map/map_viewer.tscn` draws the plan of an area for any seed: corridors, rooms, fixtures, exits, the breaker box, the base terminal and the player's start. It runs interactively or saves the plan as a PNG.
+
 #### 3.3.6 Geometry
 
 Each area becomes one mesh built with `SurfaceTool`: for every open cell, a floor quad, a ceiling quad, and a wall quad on each side facing a closed cell. Rooms with their own shape (circular) contribute their own geometry in place of their cells. Collision is generated from the same data. Details such as skirting, door frames, stairs and lift cars are built from boxes.
@@ -326,7 +330,9 @@ Operating a terminal works as in TERMINAL and TERMINAL II: commands are typed at
 
 With very many terminals, running a full pipeline for every screen at once is too expensive. Only the terminal in use, and those near the player, run the live pipeline; distant screens show their last frame or update rarely.
 
-How the player switches between walking and using a terminal is open (§7).
+The player uses a terminal by facing it within reach and pressing E. The view moves to the front of the screen and locks there; the keyboard goes to the terminal's console. Escape returns the view to the player and resumes walking.
+
+The console is TERMINAL II's, adapted: a status line with the terminal's designation and its time online, a scrolling region with the command line, and an information line. Output is written at an emulated serial rate (9 600 bit/s by default).
 
 ---
 
@@ -383,8 +389,25 @@ terminal-iii/
       area_builder.gd           AreaBuilder: mesh, collision, fixtures, exits, breaker box, terminal placeholder
     rendering/
       building_surface.gdshader procedural wall, floor and ceiling surfaces
+    map/
+      area_map.gd               AreaMap: draws an AreaLayout as a plan image
+      map_viewer.tscn           plan viewer (F6 in the editor, or
+                                `godot --path . res://source/map/map_viewer.tscn -- --seed=N [--output=PATH]`)
     player/
-      player.gd                 Player: first-person controller
+      player.gd                 Player: first-person controller; terminal use (E, Escape)
+    terminal/
+      terminal.gd               Terminal: model, screen viewport, console, interpreter; live only near the player
+    console/
+      console.gd                Console: TERMINAL II's console, adapted
+      command_interpreter.gd    CommandInterpreter: HELP, CLS, STATUS, ORDERS
+    display/                    TERMINAL II's display pipeline, unchanged
+    system/
+      settings.gd               Settings autoload: display and output settings
+  data/
+    fonts/                      IBM font ROM images and sources (SOURCES.md)
+    display/phosphor.json       phosphor emission colours
+  tools/
+    convert_font.py, derive_phosphor.py   from TERMINAL II
   tests/
     generation_test.gd          headless: determinism, connectivity, exits
                                 (`godot --headless --path . -s res://tests/generation_test.gd`)
@@ -407,7 +430,6 @@ terminal-iii/
 | 6 | Size of the building; number of areas |
 | 7 | Terminals: remaining special terminals; set of applications; how much the base terminal reveals about locations |
 | 8 | Terminal placement rules; designation scheme for storage terminals; number of terminals |
-| 9 | Switching between walking and terminal use |
 | 10 | Visual style, lighting, sound |
 | 11 | Hazards: lockdown durations; how gas is dealt with at the environmental terminal; time to death in gas; further hazards |
 | 12 | Saving |

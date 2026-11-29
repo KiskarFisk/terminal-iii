@@ -5,6 +5,7 @@ extends Node3D
 
 var building_seed: int
 var player: Player
+var base_terminal: Terminal
 
 
 func _ready() -> void:
@@ -12,7 +13,10 @@ func _ready() -> void:
 	print("BUILDING SEED: %d" % building_seed)
 
 	var layout := AreaLayout.generate(building_seed)
-	add_child(AreaBuilder.build(layout))
+	var area := AreaBuilder.build(layout)
+	add_child(area)
+	base_terminal = area.get_node("BaseTerminal")
+	base_terminal.console.print_lines(["BASE TERMINAL", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""])
 	add_child(_create_environment())
 
 	player = Player.new()

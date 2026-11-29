@@ -2,6 +2,8 @@ class_name Player
 extends CharacterBody3D
 ## First-person controller: walk (W A S D), run (Shift), crouch (Ctrl or C),
 ## mouse look. Escape releases the pointer; a click captures it again.
+## E at a terminal locks the view to its screen and sends the keyboard to its
+## console; Escape returns to walking.
 
 const WALK_SPEED := 1.6
 const RUN_SPEED := 3.4
@@ -17,13 +19,18 @@ const STEP_LENGTH := 1.1
 const BOB_VERTICAL := 0.11
 const BOB_LATERAL := 0.056
 const BOB_SETTLE_RATE := 8.0
+const INTERACTION_REACH := 2.0
+const VIEW_TRANSITION_SECONDS := 0.45
 
 var camera := Camera3D.new()
+## The terminal in use, or null while walking.
+var terminal: Terminal = null
 var _capsule := CapsuleShape3D.new()
 var _collision := CollisionShape3D.new()
 var _height := STANDING_HEIGHT
 var _step_phase := 0.0
 var _bob_offset := Vector2.ZERO
+var _transition: Tween = null
 
 
 func _ready() -> void:
@@ -38,27 +45,80 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if terminal != null:
+		if event is InputEventKey and event.pressed:
+			if event.physical_keycode == KEY_ESCAPE:
+				leave_terminal()
+			elif not _is_transitioning():
+				terminal.console.handle_key(event)
+		get_viewport().set_input_as_handled()
+		return
+	if _is_transitioning():
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		rotate_y(-event.relative.x * MOUSE_SENSITIVITY)
 		camera.rotation.x = clampf(camera.rotation.x - event.relative.y * MOUSE_SENSITIVITY, -1.5, 1.5)
-	elif event is InputEventKey and event.pressed and event.physical_keycode == KEY_ESCAPE:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_ESCAPE:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		elif event.physical_keycode == KEY_E:
+			var target := _terminal_in_view()
+			if target != null:
+				enter_terminal(target)
 	elif event is InputEventMouseButton and event.pressed:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _terminal_in_view() -> Terminal:
+	var origin := camera.global_position
+	var query := PhysicsRayQueryParameters3D.create(origin, origin - camera.global_basis.z * INTERACTION_REACH, 0xFFFFFFFF, [get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty() or not hit["collider"].has_meta("terminal"):
+		return null
+	return hit["collider"].get_meta("terminal")
+
+
+func enter_terminal(target: Terminal) -> void:
+	terminal = target
+	camera.top_level = true
+	_tween_camera(target.view_transform())
+
+
+func leave_terminal() -> void:
+	var eye := global_transform * Transform3D(Basis(Vector3.RIGHT, camera.rotation.x), _eye_position())
+	terminal = null
+	_tween_camera(eye)
+	_transition.finished.connect(func() -> void:
+		var pitch := camera.rotation.x
+		camera.top_level = false
+		camera.transform = Transform3D(Basis(Vector3.RIGHT, pitch), _eye_position()))
+
+
+func _tween_camera(destination: Transform3D) -> void:
+	if _transition != null:
+		_transition.kill()
+	_transition = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_transition.tween_property(camera, "global_transform", destination, VIEW_TRANSITION_SECONDS)
+
+
+func _is_transitioning() -> bool:
+	return _transition != null and _transition.is_running()
 
 
 func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity += get_gravity() * delta
+	var free := terminal == null and not _is_transitioning()
 
-	var crouching := Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C)
+	var crouching := free and (Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C))
 	# ponytail: no headroom check when standing up; ceilings are never below standing height yet.
 	_height = move_toward(_height, CROUCHING_HEIGHT if crouching else STANDING_HEIGHT, CROUCH_RATE * delta)
-	_apply_height()
 
-	var input := Vector2(
-		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
-		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
+	var input := Vector2.ZERO
+	if free:
+		input = Vector2(
+			float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
+			float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
 	var speed := CROUCH_SPEED if crouching else (RUN_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else WALK_SPEED)
 	var target := (transform.basis * Vector3(input.x, 0.0, input.y)).normalized() * speed
 	var horizontal := Vector2(velocity.x, velocity.z).move_toward(Vector2(target.x, target.z), ACCELERATION * delta)
@@ -66,6 +126,7 @@ func _physics_process(delta: float) -> void:
 	velocity.z = horizontal.y
 	move_and_slide()
 	_update_view_bob(delta)
+	_apply_height()
 
 
 ## Bob amplitude scales with speed relative to walking; it settles to rest when the player stops.
@@ -75,11 +136,14 @@ func _update_view_bob(delta: float) -> void:
 	var amplitude := minf(ground_speed / WALK_SPEED, 1.6)
 	var target := Vector2(sin(_step_phase) * BOB_LATERAL, -absf(sin(_step_phase)) * BOB_VERTICAL) * amplitude
 	_bob_offset = _bob_offset.lerp(target, minf(BOB_SETTLE_RATE * delta, 1.0))
-	camera.position.x = _bob_offset.x
-	_apply_height()
+
+
+func _eye_position() -> Vector3:
+	return Vector3(_bob_offset.x, _height - EYE_BELOW_TOP + _bob_offset.y, 0.0)
 
 
 func _apply_height() -> void:
 	_capsule.height = _height
 	_collision.position.y = _height * 0.5
-	camera.position.y = _height - EYE_BELOW_TOP + _bob_offset.y
+	if not camera.top_level:
+		camera.position = _eye_position()

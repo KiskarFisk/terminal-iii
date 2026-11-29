@@ -2,7 +2,7 @@ class_name AreaBuilder
 extends RefCounted
 ## Builds the scene for one area from its AreaLayout: one mesh with floor,
 ## ceiling and wall surfaces, trimesh collision, light fixtures, exits, the
-## breaker box and a placeholder for the base terminal.
+## breaker box and the base terminal.
 
 const SURFACE_SHADER := preload("res://source/rendering/building_surface.gdshader")
 const FIXTURE_COLOUR := Color(0.92, 0.96, 1.0)
@@ -26,7 +26,7 @@ static func build(layout: AreaLayout) -> Node3D:
 	for exit in layout.exits:
 		_add_exit(area, layout, exit)
 	_add_breaker_box(area, layout, layout.exits[0])
-	_add_terminal_placeholder(area, layout)
+	_add_base_terminal(area, layout)
 	return area
 
 
@@ -175,36 +175,10 @@ static func _add_breaker_box(area: Node3D, layout: AreaLayout, beside_exit: Dict
 	area.add_child(lamp)
 
 
-## Box placeholder for the base terminal: a desk and a monitor whose screen
-## gives off a dim green light. Replaced by the real terminal later.
-static func _add_terminal_placeholder(area: Node3D, layout: AreaLayout) -> void:
-	var base := layout.node_centre(layout.central_node())
-	var terminal := Node3D.new()
+## The base terminal stands at the centre of the central room, screen facing +Z.
+static func _add_base_terminal(area: Node3D, layout: AreaLayout) -> void:
+	var terminal := Terminal.new()
 	terminal.name = "BaseTerminal"
-	terminal.position = base
+	terminal.designation = "BASE TERMINAL"
+	terminal.position = layout.node_centre(layout.central_node())
 	area.add_child(terminal)
-
-	var desk := _box(Vector3(1.2, 0.75, 0.7), Color(0.35, 0.34, 0.31))
-	desk.position = Vector3(0.0, 0.375, 0.0)
-	terminal.add_child(desk)
-	var monitor := _box(Vector3(0.45, 0.4, 0.42), Color(0.6, 0.58, 0.52))
-	monitor.position = Vector3(0.0, 0.95, -0.05)
-	terminal.add_child(monitor)
-	var screen := _box(Vector3(0.36, 0.28, 0.01), Color(0.1, 0.8, 0.3), 1.5)
-	screen.position = Vector3(0.0, 0.96, 0.165)
-	terminal.add_child(screen)
-	var glow := OmniLight3D.new()
-	glow.position = Vector3(0.0, 0.96, 0.4)
-	glow.light_color = Color(0.2, 1.0, 0.35)
-	glow.light_energy = 0.3
-	glow.omni_range = 2.0
-	terminal.add_child(glow)
-
-	var body := StaticBody3D.new()
-	var shape := CollisionShape3D.new()
-	var box_shape := BoxShape3D.new()
-	box_shape.size = Vector3(1.2, 1.15, 0.7)
-	shape.shape = box_shape
-	shape.position = Vector3(0.0, 0.575, 0.0)
-	body.add_child(shape)
-	terminal.add_child(body)
