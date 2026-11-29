@@ -21,6 +21,8 @@ var player: Node3D
 var power: PowerSystem
 ## The archive's files and the transfers between terminals (design specification section 2.2).
 var archive: Archive
+## Floor strips: "id:level" -> segments to paint (see FloorStrips).
+var strips := {}
 ## "id:level" -> Area node, for the areas built at present.
 var built := {}
 ## Doorway index -> SlidingDoor, for doorways with an area built on either side.
@@ -40,6 +42,7 @@ func _init(building_plan: BuildingPlan) -> void:
 	archive = Archive.new(plan, power)
 	add_child(archive)
 	archive.lock_released.connect(_on_lock_released)
+	strips = FloorStrips.compute(plan)
 
 
 ## The lifts stand from the start, whether or not their core is built: each holds its own state.
@@ -148,6 +151,7 @@ func _build(area: Dictionary, level: int) -> void:
 			node.add_child(pickup)
 	for number: int in archive.unit_serials:
 		node.label_unit(number, archive.unit_serials[number])
+	_paint_strips(node, strips.get(_key(area, level), []))
 	built[_key(area, level)] = node
 	_show_power(id, node)
 
@@ -231,3 +235,28 @@ func surface_at(point: Vector3, body: Object) -> String:
 		if area["footprint"].has_point(cell) and level in _floor_levels(area):
 			return "stone" if area["kind"] in ["stair_core", "service_tunnel"] else "concrete"
 	return "concrete"
+
+
+## Paints an area's floor strip segments: one batch of thin yellow boxes, flat on the floor.
+func _paint_strips(node: Area, segments: Array) -> void:
+	if segments.is_empty():
+		return
+	var mesh := BoxMesh.new()
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = FloorStrips.YELLOW
+	paint.roughness = 0.8
+	mesh.material = paint
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.mesh = mesh
+	multimesh.instance_count = segments.size()
+	for i in segments.size():
+		var a: Vector3 = segments[i][0]
+		var b: Vector3 = segments[i][1]
+		var length := maxf(a.distance_to(b), 0.01) + 0.1
+		var facing := Basis.looking_at(b - a, Vector3.UP) if a.distance_to(b) > 0.001 else Basis()
+		multimesh.set_instance_transform(i, Transform3D(facing * Basis.from_scale(Vector3(0.1, 0.006, length)), (a + b) * 0.5))
+	var instance := MultiMeshInstance3D.new()
+	instance.multimesh = multimesh
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(instance)
