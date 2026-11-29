@@ -1,11 +1,15 @@
 extends Node3D
-## Entry point: generates the first area from the building seed, sets up the
-## environment and places the player. The game starts in the control room. The seed is taken from the command line
-## (`-- --seed=N`) or chosen at random, and is printed at start-up.
+## Entry point: generates the building plan from the building seed, streams the building
+## around the player, and sets up the environment. The game starts in the control room.
+## The seed is taken from the command line (`-- --seed=N`) or chosen at random, and is
+## printed at start-up.
 
 var building_seed: int
 var player: Player
 var base_terminal: Terminal
+var plan: BuildingPlan
+var building: Building
+## The control room as built (the area the game starts in).
 var area: Area
 var environment: Environment
 var development_console: DevelopmentConsole
@@ -15,16 +19,21 @@ func _ready() -> void:
 	building_seed = _seed_from_arguments()
 	print("BUILDING SEED: %d" % building_seed)
 
-	var layout := AreaLayout.generate_control_suite(building_seed)
-	area = AreaBuilder.build(layout)
-	add_child(area)
-	base_terminal = area.get_node("BaseTerminal")
+	plan = BuildingPlan.generate(building_seed)
+	var control: Dictionary = plan.areas[0]
+	var control_layout := AreaLayout.for_area(plan, control, 0)
 	add_child(_create_environment())
 
 	player = Player.new()
-	player.position = layout.player_position
-	player.rotation.y = layout.player_yaw
+	building = Building.new(plan)
+	player.position = building.area_origin(control, 0) + control_layout.player_position
+	player.rotation.y = control_layout.player_yaw
 	add_child(player)
+	building.player = player
+	add_child(building)
+	building.update_now()
+	area = building.control_area()
+	base_terminal = area.get_node("BaseTerminal")
 
 	development_console = DevelopmentConsole.new()
 	development_console.player = player

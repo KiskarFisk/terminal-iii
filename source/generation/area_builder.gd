@@ -24,9 +24,14 @@ static func build(layout: AreaLayout) -> Area:
 
 	_add_fixtures(area, layout)
 	for exit in layout.exits:
-		_add_exit(area, exit)
-	_add_breaker_box(area, layout.exits[0])
-	_add_base_terminal(area, layout)
+		if exit.has("doorway"):
+			_add_lintel(area, layout, exit)
+		else:
+			_add_exit(area, exit)
+	if not layout.exits.is_empty():
+		_add_breaker_box(area, layout.exits[0])
+	if layout.has_terminal:
+		_add_base_terminal(area, layout)
 	_add_props(area, layout)
 	return area
 
@@ -73,7 +78,7 @@ static func _build_mesh(layout: AreaLayout) -> ArrayMesh:
 
 			var centre := Vector3((x + 0.5) * s, 0.0, (z + 0.5) * s)
 			for direction in AreaLayout.DIRECTIONS:
-				if layout.is_open(cell + direction):
+				if layout.is_open(cell + direction) or layout.door_cells.get(cell, Vector2i.ZERO) == direction:
 					continue
 				var outward := Vector3(direction.x, 0.0, direction.y)
 				var right := outward.cross(Vector3.UP)
@@ -254,3 +259,18 @@ static func _static_box(size: Vector3, colour: Color, position: Vector3) -> Stat
 	shape.shape = box_shape
 	body.add_child(shape)
 	return body
+
+
+## Head of a doorway of the building plan: the wall above the door, from door height to the
+## ceiling, through the depth of the area's wall. The door itself belongs to the building
+## (SlidingDoor), shared by the two areas.
+static func _add_lintel(area: Area, layout: AreaLayout, exit: Dictionary) -> void:
+	var head := layout.ceiling_height - SlidingDoor.OPENING_HEIGHT
+	if head <= 0.0:
+		return
+	var side: Vector2i = exit["side"]
+	var outward := Vector3(side.x, 0.0, side.y)
+	# A little wider than the doorway, so its ends sit inside the side walls rather than flush.
+	var lintel := _box(Vector3(layout.cell_size + 0.04, head, layout.cell_size), Color(0.7, 0.69, 0.64))
+	lintel.position = exit["position"] + outward * layout.cell_size * 0.5 + Vector3(0.0, SlidingDoor.OPENING_HEIGHT + head * 0.5, 0.0)
+	area.add_child(lintel)

@@ -30,5 +30,6 @@ func set_powered(on: bool) -> void:
 		material.emission_energy_multiplier = material.get_meta("energy") if on else 0.0
 	for terminal in terminals:
 		terminal.set_powered(on)
-	breaker_handle.position.y = HANDLE_ON_Y if on else HANDLE_OFF_Y
+	if breaker_handle != null:
+		breaker_handle.position.y = HANDLE_ON_Y if on else HANDLE_OFF_Y
 	power_changed.emit(on)

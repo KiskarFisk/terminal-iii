@@ -1,0 +1,140 @@
+class_name Building
+extends Node3D
+## The whole building at run time, streamed around the player (design specification
+## section 3.3.2). The plan is generated once; each area's interior is generated and built
+## when the player comes within range and freed when the player is far away. Every area's
+## state is kept here, never only in the scene, so freeing an area loses nothing.
+##
+## An area occupying several levels is built once per level it has a floor on: a core on
+## every level it spans, any other area on its lowest level only.
+
+## Areas whose footprint lies within this distance of the player are built; beyond the
+## second distance they are freed. The gap keeps an area at the edge from being rebuilt
+## over and over.
+const BUILD_DISTANCE := 35.0
+const FREE_DISTANCE := 50.0
+const UPDATE_INTERVAL := 0.25
+
+var plan: BuildingPlan
+var player: Node3D
+## Area id -> powered. Absent means powered, the state at the start.
+var area_powered := {}
+## "id:level" -> Area node, for the areas built at present.
+var built := {}
+## Doorway index -> SlidingDoor, for doorways with an area built on either side.
+var doors := {}
+
+var _since_update := 0.0
+
+
+func _init(building_plan: BuildingPlan) -> void:
+	plan = building_plan
+	name = "Building"
+
+
+## The area that holds the base terminal, as built, or null.
+func control_area() -> Area:
+	return built.get(_key(plan.areas[0], 0))
+
+
+func area_origin(area: Dictionary, level: int) -> Vector3:
+	var cell: Vector2i = area["footprint"].position
+	return Vector3(cell.x, 0.0, cell.y) * AreaLayout.new().cell_size + Vector3.UP * level * BuildingPlan.STOREY_HEIGHT
+
+
+## Builds what is near the player now, rather than at the next interval.
+func update_now() -> void:
+	_since_update = 0.0
+	if player == null:
+		return
+	var position := player.global_position
+	var player_level := clampi(floori((position.y + 0.5) / BuildingPlan.STOREY_HEIGHT), 0, plan.level_count - 1)
+	for area in plan.areas:
+		for level in _floor_levels(area):
+			var key := _key(area, level)
+			var distance := _distance_to(area, position)
+			var near_level := absi(level - player_level) <= 1
+			if not built.has(key) and near_level and distance < BUILD_DISTANCE:
+				_build(area, level)
+			elif built.has(key) and (not near_level or distance > FREE_DISTANCE):
+				_free(key)
+	_update_doors()
+
+
+func _process(delta: float) -> void:
+	_since_update += delta
+	if _since_update >= UPDATE_INTERVAL:
+		update_now()
+
+
+func _key(area: Dictionary, level: int) -> String:
+	return "%d:%d" % [area["id"], level]
+
+
+func _floor_levels(area: Dictionary) -> Array:
+	if area["kind"] == "stair_core":
+		return range(area["level"], area["level"] + area["levels"])
+	return [area["level"]]
+
+
+## Horizontal distance from the point to the area's footprint (zero inside it).
+func _distance_to(area: Dictionary, point: Vector3) -> float:
+	var cell_size := AreaLayout.new().cell_size
+	var footprint: Rect2i = area["footprint"]
+	var low := Vector2(footprint.position) * cell_size
+	var high := Vector2(footprint.end) * cell_size
+	var flat := Vector2(point.x, point.z)
+	return flat.distance_to(flat.clamp(low, high))
+
+
+func _build(area: Dictionary, level: int) -> void:
+	var layout := AreaLayout.for_area(plan, area, level)
+	var node := AreaBuilder.build(layout)
+	node.name = "%s_LEVEL_%d" % [area["designation"].replace(" ", "_"), level]
+	node.position = area_origin(area, level)
+	add_child(node)
+	node.set_powered(area_powered.get(area["id"], true))
+	var id: int = area["id"]
+	node.power_changed.connect(func(on: bool) -> void: _record_power(id, on))
+	built[_key(area, level)] = node
+
+
+func _free(key: String) -> void:
+	built[key].queue_free()
+	built.erase(key)
+
+
+## The breaker of one area switches all of it: every level of a core follows.
+func _record_power(id: int, on: bool) -> void:
+	area_powered[id] = on
+	for level in _floor_levels(plan.areas[id]):
+		var node: Area = built.get(_key(plan.areas[id], level))
+		if node != null and node.powered != on:
+			node.set_powered(on)
+
+
+func _update_doors() -> void:
+	for index in plan.doorways.size():
+		var doorway: Dictionary = plan.doorways[index]
+		var level: int = doorway["level"]
+		var wanted := built.has(_key(plan.areas[doorway["a"]], level)) or built.has(_key(plan.areas[doorway["b"]], level))
+		if wanted and not doors.has(index):
+			doors[index] = _make_door(doorway)
+		elif not wanted and doors.has(index):
+			doors[index].queue_free()
+			doors.erase(index)
+
+
+func _make_door(doorway: Dictionary) -> SlidingDoor:
+	var cell_size := AreaLayout.new().cell_size
+	var side: Vector2i = doorway["side"]
+	var cell: Vector2i = doorway["cell"]
+	var door := SlidingDoor.new()
+	door.locked = doorway["locked"]
+	door.player = player
+	# On the shared boundary between the two areas' wall cells, turned to face through the doorway.
+	var boundary := Vector2(cell) + Vector2(0.5, 0.5) + Vector2(side) * 0.5
+	door.position = Vector3(boundary.x, 0.0, boundary.y) * cell_size + Vector3.UP * doorway["level"] * BuildingPlan.STOREY_HEIGHT
+	door.rotation.y = atan2(side.x, side.y)
+	add_child(door)
+	return door

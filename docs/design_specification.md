@@ -162,6 +162,7 @@ An unpowered area loses:
 | Indicator lamps | Off, including the breaker box's own lamp |
 | Terminals | Screen and glow off; console stops; restarts when power returns |
 | Powered doors | Stay closed but are not locked; the player can open them by hand |
+| Doors (all) | Close automatically behind the player once the doorway is clear |
 | Lifts | Stop working |
 
 ### 2.4 Hazards and locks
@@ -256,7 +257,9 @@ Stages 1–3 produce plain data with no scene nodes, so they can be tested headl
 
 #### 3.3.3 Building plan
 
-The seed chooses the number of areas and levels and assigns each area a level, leaving no level empty (§3.2.1). A spanning tree over the areas guarantees connectivity; a few extra edges add loops. Each edge receives a connection type by the rules of §3.2.2.
+Implemented in `BuildingPlan` (`source/generation/building_plan.gd`). All levels share one grid of cells; each area has a kind, a lowest level, a number of levels spanned and a rectangular footprint, and areas on the same level never overlap. The building grows outward from the control room on level 0: a stair core beside it rising through every level, then every other area attached to the side of one already placed on its level, with a doorway in the shared wall (kept three cells clear of the wall's ends). An area spanning two storeys has its floor, and its doorways, on the lower one. Every level holds at least one area that is not a core, and every core opens onto at least two of its levels. Where two areas on a level touch without a doorway, one is sometimes added, forming loops. One doorway of the control room (not into a core, and never one that would cut off part of the building) is locked until access files exist. Service tunnels are not yet placed.
+
+The present configuration is a small test building (three levels, a dozen areas), not the intended size. `tests/building_plan_test.gd` checks every rule above over 200 seeds; `source/map/building_viewer.tscn` shows the plan level by level.
 
 #### 3.3.4 Footprints
 
@@ -396,16 +399,23 @@ terminal-iii/
   source/
     main.tscn, main.gd          entry point; seed (`-- --seed=N`), environment, first area, player
     building/
+      building.gd               Building: streams the areas of the plan around the player; keeps their state
+      sliding_door.gd           SlidingDoor: door of a plan doorway; opened with E, closes itself
       area.gd                   Area: one area at run time; its power circuit (breaker box)
       wall_clock.gd             WallClock: electric clock; runs while its area is powered
     generation/
+      building_plan.gd          BuildingPlan: the whole building's areas, levels, footprints and doorways
       area_layout.gd            AreaLayout: one area's description from a seed (plain data); carving
-                                methods: corridor maze, control room suite
+                                methods: corridor maze, control room suite, double-loaded office
+                                corridor, plain hall (stand-in for plant room and cores)
       area_builder.gd           AreaBuilder: mesh, collision, fixtures, exits, breaker box, terminal placeholder
     rendering/
       building_surface.gdshader procedural wall, floor and ceiling surfaces
     map/
       area_map.gd               AreaMap: draws an AreaLayout as a plan image
+      building_map.gd           BuildingMap: draws one level of a BuildingPlan
+      building_viewer.tscn      building plan viewer, level by level (F6, or
+                                `godot --path . res://source/map/building_viewer.tscn -- --seed=N [--output=PATH]`)
       map_viewer.tscn           plan viewer (F6 in the editor, or
                                 `godot --path . res://source/map/map_viewer.tscn -- --seed=N [--output=PATH]`)
     player/
@@ -424,7 +434,9 @@ terminal-iii/
   tools/
     convert_font.py, derive_phosphor.py   from TERMINAL II
   tests/
-    generation_test.gd          headless: determinism, connectivity, exits
+    generation_test.gd          headless: area layouts (maze, control suite)
+    building_plan_test.gd       headless: building plan rules over 200 seeds
+    building_areas_test.gd      headless: every area's interior fits its footprint and reaches its doorways
                                 (`godot --headless --path . -s res://tests/generation_test.gd`)
     screenshot.tscn             renders and saves a screenshot
                                 (`godot --path . res://tests/screenshot.tscn -- --seed=N --output=PATH --yaw=DEGREES`)

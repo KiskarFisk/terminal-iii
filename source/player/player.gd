@@ -81,7 +81,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
-## Uses whatever the player faces within reach: a terminal (when powered) or a breaker box.
+## Uses whatever the player faces within reach: a terminal (when powered), a breaker box or a door.
 func _interact() -> void:
 	var origin := camera.global_position
 	var query := PhysicsRayQueryParameters3D.create(origin, origin - camera.global_basis.z * INTERACTION_REACH, 0xFFFFFFFF, [get_rid()])
@@ -95,6 +95,8 @@ func _interact() -> void:
 			enter_terminal(target)
 	elif collider.has_meta("breaker_box"):
 		collider.get_meta("breaker_box").toggle_power()
+	elif collider.has_meta("door"):
+		collider.get_meta("door").use()
 
 
 func enter_terminal(target: Terminal) -> void:

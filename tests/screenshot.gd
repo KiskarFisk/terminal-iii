@@ -4,6 +4,8 @@ extends Node
 ## --terminal locks the view to the base terminal and enters HELP. --unpowered switches the area off.
 ## --breaker stands at the breaker box and presses E.
 ## --noclip opens the development console, enters NOCLIP ON and rises above the ceiling.
+## --doorway stands before the control room's first unlocked doorway and opens the door
+## (with --closed, leaves it shut).
 
 const SETTLE_FRAMES := 90
 
@@ -29,6 +31,21 @@ func _ready() -> void:
 		main.development_console.execute("NOCLIP ON")
 		main.player.global_position.y += 6.0
 		main.player.camera.rotation.x = -1.2
+	if OS.get_cmdline_user_args().has("--doorway"):
+		# Stand in the control room before its first unlocked doorway, face it and open the door.
+		for index in main.plan.doorways.size():
+			var doorway: Dictionary = main.plan.doorways[index]
+			if doorway["locked"] or doorway["level"] != 0 or (doorway["a"] != 0 and doorway["b"] != 0):
+				continue
+			main.building.update_now()
+			var door: SlidingDoor = main.building.doors[index]
+			var through := Vector3(doorway["side"].x, 0.0, doorway["side"].y) * (1.0 if doorway["a"] == 0 else -1.0)
+			main.player.global_position = door.global_position - through * 2.4
+			main.player.rotation.y = atan2(-through.x, -through.z)
+			main.player.camera.rotation.x = 0.0
+			if not OS.get_cmdline_user_args().has("--closed"):
+				door.use()
+			break
 	if OS.get_cmdline_user_args().has("--unpowered"):
 		main.area.set_powered(false)
 	if OS.get_cmdline_user_args().has("--breaker"):

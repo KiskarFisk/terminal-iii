@@ -63,7 +63,9 @@ var _nodes := {}
 var _passages := {}
 
 
-static func generate(seed_value: int, node_count := Vector2i(10, 10)) -> AreaLayout:
+## With `with_exits` the maze is a stand-alone area: it places its own doorway, locked door and
+## base terminal. Without, the caller applies the plan's doorways.
+static func generate(seed_value: int, node_count := Vector2i(10, 10), with_exits := true) -> AreaLayout:
 	var layout := AreaLayout.new()
 	layout.seed_value = seed_value
 	layout.node_count = node_count
@@ -73,7 +75,9 @@ static func generate(seed_value: int, node_count := Vector2i(10, 10)) -> AreaLay
 	layout._open_loops(int(node_count.x * node_count.y / 8.0))
 	layout._place_rooms(4)
 	layout._remove_short_dead_ends()
-	layout._place_exits()
+	if with_exits:
+		layout._place_exits()
+		layout.has_terminal = true
 	layout._rasterise()
 	layout._describe_maze()
 	return layout
@@ -307,8 +311,9 @@ func _describe_maze() -> void:
 	for exit in exits:
 		var side: Vector2i = exit["side"]
 		exit["position"] = node_centre(exit["node"]) + Vector3(side.x, 0.0, side.y) * cell_size
-	terminal_position = node_centre(central_node())
-	player_position = terminal_position + Vector3(0.0, 0.0, 2.2)
+	if has_terminal:
+		terminal_position = node_centre(central_node())
+		player_position = terminal_position + Vector3(0.0, 0.0, 2.2)
 
 
 # ---------------------------------------------------------------------------
@@ -339,11 +344,18 @@ const SUITE_RACK_WIDTH := 0.6
 const SUITE_RACK_DEPTH := 1.0
 
 
-static func generate_control_suite(seed_value: int) -> AreaLayout:
+## Without a size the suite chooses its own; without wanted doorways it places its own
+## doorway and locked door on the ring.
+static func generate_control_suite(seed_value: int, area_size := Vector2i.ZERO, wanted: Array = []) -> AreaLayout:
 	var layout := AreaLayout.new()
 	layout.seed_value = seed_value
 	layout._rng.seed = seed_value
-	layout._carve_control_suite()
+	layout.has_terminal = true
+	layout._carve_control_suite(area_size)
+	if wanted.is_empty():
+		layout._place_suite_exits()
+	else:
+		layout._apply_exits(wanted)
 	return layout
 
 
@@ -356,10 +368,12 @@ func _open_cells(from: Vector2i, to: Vector2i) -> void:
 	_set_open(Vector2i(mini(from.x, to.x), mini(from.y, to.y)), Vector2i(maxi(from.x, to.x), maxi(from.y, to.y)))
 
 
-func _carve_control_suite() -> void:
+func _carve_control_suite(area_size: Vector2i) -> void:
 	floor_colour = Color(0.36, 0.38, 0.4)
 	floor_tile_size = 0.6
 	size = Vector2i(_rng.randi_range(20, 24), _rng.randi_range(18, 22))
+	if area_size != Vector2i.ZERO:
+		size = area_size
 	cells.resize(size.x * size.y)
 	cells.fill(CELL_SOLID)
 	var w := size.x
@@ -433,7 +447,6 @@ func _carve_control_suite() -> void:
 		z += 4
 
 	_mirror(_rng.randi_range(0, 1) == 1, _rng.randi_range(0, 1) == 1)
-	_place_suite_exits()
 
 
 ## Mirrors the whole plan east-west and/or north-south. The ring is symmetric, so only
@@ -492,3 +505,172 @@ func _place_suite_exits() -> void:
 			"side": side,
 			"kind": pair[1],
 		})
+
+
+# ---------------------------------------------------------------------------
+# Areas of the building plan
+# ---------------------------------------------------------------------------
+#
+# for_area() generates the interior of one area of a BuildingPlan on one level, sized to
+# its footprint and with its doorways where the plan put them. Each doorway is the area's
+# own wall cell, opened; a short passage joins it to the nearest open cell of the interior.
+# Kinds without a design of their own yet use the corridor maze as a stand-in, and the plant
+# room and cores a plain hall (docs/area_design.md).
+
+const OFFICE_CEILING := 2.4
+const HALL_FIXTURE_SPACING := 4
+
+## Door cells: Vector2i -> outward side. Their outer face is the doorway, so no wall is built there.
+var door_cells := {}
+## Whether the area holds the base terminal (and so the player's start).
+var has_terminal := false
+
+
+static func for_area(plan: BuildingPlan, area: Dictionary, level: int) -> AreaLayout:
+	var seed_value := hash([plan.seed_value, area["id"], level])
+	var size: Vector2i = area["footprint"].size
+	var exits_wanted := plan.exits_for(area, level)
+	var layout: AreaLayout
+	match area["kind"]:
+		"control_room":
+			layout = generate_control_suite(seed_value, size, exits_wanted)
+		"office_corridors":
+			layout = generate_offices(seed_value, size, exits_wanted)
+		"plant_room", "stair_core":
+			var storeys: int = area["levels"] if area["kind"] == "plant_room" else 1
+			layout = generate_hall(seed_value, size, exits_wanted, storeys * BuildingPlan.STOREY_HEIGHT - 0.6)
+		_:
+			layout = generate_maze_to_fit(seed_value, size, exits_wanted)
+	return layout
+
+
+## Opens each wanted doorway: the wall cell, a passage from it to the interior, and for the
+## first doorway the cell beside its inner face, where the breaker box stands.
+func _apply_exits(wanted: Array) -> void:
+	for index in wanted.size():
+		var entry: Dictionary = wanted[index]
+		var cell: Vector2i = entry["cell"]
+		var side: Vector2i = entry["side"]
+		var inward := -side
+		cells[cell.y * size.x + cell.x] = CELL_OPEN
+		door_cells[cell] = side
+		var first_inside := cell + inward
+		if not is_open(first_inside):
+			_open_cells(first_inside, first_inside)
+			_join_to_interior(first_inside, cell)
+		# After the passage, so the passage is not satisfied by reaching this cell beside it.
+		if index == 0:
+			var right := Vector2i(-side.y, side.x)
+			_open_cells(first_inside + right, first_inside + right)
+		exits.append({
+			"position": _metres(Vector2(cell) + Vector2(0.5, 0.5) - Vector2(side) * 0.5),
+			"side": side,
+			"kind": ExitKind.LOCKED_DOOR if entry["locked"] else ExitKind.DOORWAY,
+			"doorway": entry["doorway"],
+		})
+
+
+## Carves the shortest passage of single cells from `start` to the nearest open cell that
+## is not part of the doorway itself (breadth-first search over the whole interior).
+func _join_to_interior(start: Vector2i, door_cell: Vector2i) -> void:
+	var previous := {start: start}
+	var queue: Array[Vector2i] = [start]
+	while not queue.is_empty():
+		var cell: Vector2i = queue.pop_front()
+		if cell != start and is_open(cell) and cell != door_cell:
+			while cell != start:
+				_open_cells(cell, cell)
+				cell = previous[cell]
+			return
+		for direction in DIRECTIONS:
+			var next := cell + direction
+			if next.x < 1 or next.y < 1 or next.x > size.x - 2 or next.y > size.y - 2 or previous.has(next):
+				continue
+			previous[next] = cell
+			queue.append(next)
+
+
+func _begin(seed_value: int, area_size: Vector2i) -> void:
+	self.seed_value = seed_value
+	_rng.seed = seed_value
+	size = area_size
+	cells.resize(size.x * size.y)
+	cells.fill(CELL_SOLID)
+
+
+## Office corridors, double-loaded: a corridor two cells wide down the long axis, with a row
+## of offices on each side, each behind a one-cell opening (docs/area_design.md section 3.2).
+static func generate_offices(seed_value: int, area_size: Vector2i, wanted: Array) -> AreaLayout:
+	var layout := AreaLayout.new()
+	layout._begin(seed_value, area_size)
+	layout.ceiling_height = OFFICE_CEILING
+	layout.floor_colour = Color(0.33, 0.32, 0.36)
+	layout.floor_tile_size = 0.5
+	layout._carve_offices()
+	layout._apply_exits(wanted)
+	return layout
+
+
+func _carve_offices() -> void:
+	var across_x := size.x >= size.y
+	var length := size.x if across_x else size.y
+	var breadth := size.y if across_x else size.x
+	var to_cell := func(along: int, across: int) -> Vector2i:
+		return Vector2i(along, across) if across_x else Vector2i(across, along)
+	var middle := breadth / 2
+	# Corridor on the two middle rows, from end wall to end wall.
+	for along in range(1, length - 1):
+		for across in [middle - 1, middle]:
+			var cell: Vector2i = to_cell.call(along, across)
+			_open_cells(cell, cell)
+	for along in range(2, length - 2, 4):
+		fixtures.append({"position": _metres(Vector2(to_cell.call(along, middle))), "energy": 0.8})
+	# Offices: three cells wide with a wall cell between, on both sides of the corridor.
+	var bands := [[1, middle - 3, middle - 2], [middle + 2, breadth - 2, middle + 1]]
+	for band in bands:
+		var first: int = band[0]
+		var last: int = band[1]
+		var opening_row: int = band[2]
+		if last < first:
+			continue
+		var along := 1
+		while along + 2 <= length - 2:
+			var from: Vector2i = to_cell.call(along, first)
+			var to: Vector2i = to_cell.call(along + 2, last)
+			_open_cells(from, to)
+			var opening: Vector2i = to_cell.call(along + 1, opening_row)
+			_open_cells(opening, opening)
+			room_cells.append(Rect2i(Vector2i(mini(from.x, to.x), mini(from.y, to.y)), (from - to).abs() + Vector2i.ONE))
+			var centre := (Vector2(from) + Vector2(to) + Vector2.ONE) * 0.5
+			fixtures.append({"position": _metres(centre), "energy": 0.7})
+			along += 4
+
+
+## A plain hall: the whole interior open, with a grid of fixtures. Stand-in for the plant room
+## and the cores until they are built to their designs.
+static func generate_hall(seed_value: int, area_size: Vector2i, wanted: Array, ceiling: float) -> AreaLayout:
+	var layout := AreaLayout.new()
+	layout._begin(seed_value, area_size)
+	layout.ceiling_height = ceiling
+	layout._open_cells(Vector2i(1, 1), area_size - Vector2i(2, 2))
+	layout.room_cells.append(Rect2i(Vector2i.ONE, area_size - Vector2i(2, 2)))
+	for z in range(3, area_size.y - 1, HALL_FIXTURE_SPACING):
+		for x in range(3, area_size.x - 1, HALL_FIXTURE_SPACING):
+			layout.fixtures.append({"position": layout._metres(Vector2(x, z)), "energy": 1.0})
+	layout._apply_exits(wanted)
+	return layout
+
+
+## The corridor maze sized to a footprint: as many lattice nodes as fit, the remainder solid.
+static func generate_maze_to_fit(seed_value: int, area_size: Vector2i, wanted: Array) -> AreaLayout:
+	var layout := generate(seed_value, Vector2i(maxi(area_size.x / NODE_PITCH, 2), maxi(area_size.y / NODE_PITCH, 2)), false)
+	if layout.size != area_size:
+		var fitted := PackedByteArray()
+		fitted.resize(area_size.x * area_size.y)
+		for z in mini(layout.size.y, area_size.y):
+			for x in mini(layout.size.x, area_size.x):
+				fitted[z * area_size.x + x] = layout.cells[z * layout.size.x + x]
+		layout.size = area_size
+		layout.cells = fitted
+	layout._apply_exits(wanted)
+	return layout

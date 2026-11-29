@@ -1,0 +1,427 @@
+class_name BuildingPlan
+extends RefCounted
+## The plan of the whole building, generated deterministically from the building seed:
+## which areas exist, of what kind, on which levels, where their footprints lie, and
+## where doorways join them. Plain data only, so it can be verified headless; each
+## area's interior is generated separately, when the area is built (design
+## specification section 3.3).
+##
+## All levels share one grid of cells (AreaLayout cell size). An area occupies its
+## footprint on every level from `level` to `level + levels - 1`: stair cores span
+## several levels, and an area taller than one storey spans two. Areas on the same
+## level never overlap.
+##
+## Placement grows the building outward: the control room first, then a stair core
+## beside it rising through every level, then every other area attached to the side
+## of one already placed on its level, with a doorway in the shared wall. Where two
+## areas on a level touch without a doorway, one is sometimes added, forming loops.
+## Service tunnels are not yet placed.
+
+## Kind -> { "size_min", "size_max" (cells, including the area's own outer wall), "levels" }.
+const KINDS := {
+	"control_room": {"size_min": Vector2i(20, 18), "size_max": Vector2i(24, 22), "levels": 1},
+	"plant_room": {"size_min": Vector2i(36, 24), "size_max": Vector2i(44, 30), "levels": 2},
+	"stair_core": {"size_min": Vector2i(10, 10), "size_max": Vector2i(10, 10), "levels": 0},
+	"office_corridors": {"size_min": Vector2i(24, 16), "size_max": Vector2i(36, 24), "levels": 1},
+	"staff_facilities": {"size_min": Vector2i(16, 14), "size_max": Vector2i(22, 18), "levels": 1},
+	"maintenance_workshop": {"size_min": Vector2i(18, 16), "size_max": Vector2i(26, 22), "levels": 1},
+	"index_room": {"size_min": Vector2i(16, 14), "size_max": Vector2i(20, 18), "levels": 1},
+	"transmission_room": {"size_min": Vector2i(16, 14), "size_max": Vector2i(20, 18), "levels": 1},
+	"media_handling": {"size_min": Vector2i(16, 14), "size_max": Vector2i(22, 18), "levels": 1},
+	"battery_room": {"size_min": Vector2i(16, 12), "size_max": Vector2i(22, 16), "levels": 1},
+	"climate_plant": {"size_min": Vector2i(22, 18), "size_max": Vector2i(30, 24), "levels": 1},
+	"fire_suppression": {"size_min": Vector2i(18, 14), "size_max": Vector2i(24, 18), "levels": 1},
+	"cable_vault": {"size_min": Vector2i(16, 14), "size_max": Vector2i(22, 18), "levels": 1},
+	"media_vault": {"size_min": Vector2i(20, 16), "size_max": Vector2i(28, 22), "levels": 1},
+}
+## Test configuration (design notes: a small building to walk and check; not the real size).
+const LEVEL_COUNT := 3
+const REQUIRED := {"control_room": 1, "plant_room": 1, "stair_core": 2, "office_corridors": 3}
+const ADDITIONAL_SLOTS := 5
+const ADDITIONAL_KINDS := ["staff_facilities", "maintenance_workshop", "index_room", "transmission_room",
+	"media_handling", "battery_room", "climate_plant", "fire_suppression", "cable_vault", "media_vault"]
+## A doorway is kept this many cells from the ends of the shared wall, so the breaker box
+## beside it and the corners of both areas stay clear.
+const DOORWAY_MARGIN := 3
+## Shortest shared wall, in cells, that can take a doorway.
+const MINIMUM_SHARED_WALL := 2 * DOORWAY_MARGIN + 2
+const LOOP_PROBABILITY := 0.35
+## Floor-to-floor height of every level, in metres (design specification section 3.2.1).
+const STOREY_HEIGHT := 4.5
+const ATTACH_ATTEMPTS := 60
+
+var seed_value: int
+var level_count := LEVEL_COUNT
+## Each area: { "id": int, "kind": String, "designation": String, "level": int,
+## "levels": int, "footprint": Rect2i }.
+var areas: Array[Dictionary] = []
+## Each doorway: { "a": id, "b": id, "level": int, "cell": Vector2i (the cell of area a at
+## the shared wall), "side": Vector2i (outward from a, toward b), "locked": bool }.
+var doorways: Array[Dictionary] = []
+
+var _rng := RandomNumberGenerator.new()
+var _designation_counts := {}
+
+
+static func generate(seed_value: int) -> BuildingPlan:
+	var plan := BuildingPlan.new()
+	plan.seed_value = seed_value
+	plan._rng.seed = seed_value
+	plan._place()
+	return plan
+
+
+func occupies(area: Dictionary, level: int) -> bool:
+	return level >= area["level"] and level < area["level"] + area["levels"]
+
+
+func areas_on(level: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for area in areas:
+		if occupies(area, level):
+			result.append(area)
+	return result
+
+
+## Whether a doorway can open into the area on the given level. A core has a lobby on every
+## level it spans; any other area taller than one storey has its floor, and so its
+## doorways, on its lowest level only.
+func accepts_doorway(area: Dictionary, level: int) -> bool:
+	if area["kind"] == "stair_core":
+		return occupies(area, level)
+	return level == area["level"]
+
+
+func _doorway_hosts(level: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for area in areas:
+		if accepts_doorway(area, level):
+			result.append(area)
+	return result
+
+
+## Areas joined to the given one by a doorway; locked doorways count only when asked.
+func neighbours(id: int, through_locked := true) -> Array[int]:
+	var result: Array[int] = []
+	for doorway in doorways:
+		if doorway["locked"] and not through_locked:
+			continue
+		if doorway["a"] == id:
+			result.append(doorway["b"])
+		elif doorway["b"] == id:
+			result.append(doorway["a"])
+	return result
+
+
+## Number of areas reachable from the given one through doorways (and so through the
+## cores, which join their levels).
+func reachable_area_count(start_id: int) -> int:
+	var visited := {start_id: true}
+	var queue: Array[int] = [start_id]
+	while not queue.is_empty():
+		var id: int = queue.pop_front()
+		for next in neighbours(id, false):
+			if not visited.has(next):
+				visited[next] = true
+				queue.append(next)
+	return visited.size()
+
+
+func bounds() -> Rect2i:
+	var result: Rect2i = areas[0]["footprint"]
+	for area in areas:
+		result = result.merge(area["footprint"])
+	return result
+
+
+# ---------------------------------------------------------------------------
+# Placement
+# ---------------------------------------------------------------------------
+
+func _place() -> void:
+	_add_area("control_room", 0, 1, Rect2i(Vector2i.ZERO, _random_size("control_room")))
+	_attach("stair_core", 0, level_count)
+
+	var kinds: Array[String] = []
+	for kind: String in REQUIRED:
+		if kind == "control_room":
+			continue
+		for i in REQUIRED[kind] - (1 if kind == "stair_core" else 0):
+			kinds.append(kind)
+	for i in ADDITIONAL_SLOTS:
+		kinds.append(ADDITIONAL_KINDS[_rng.randi_range(0, ADDITIONAL_KINDS.size() - 1)])
+	_shuffle(kinds)
+	# Further cores go halfway through: late enough to find areas to open onto, early enough
+	# for the areas placed after them to give them lobbies on their other levels.
+	var cores := kinds.filter(func(kind: String) -> bool: return kind == "stair_core")
+	kinds = kinds.filter(func(kind: String) -> bool: return kind != "stair_core")
+	for core in cores:
+		kinds.insert(kinds.size() / 2, core)
+
+	# Every level above the ground gets an ordinary area first, so that no level holds only a core.
+	var first_on_level := range(1, level_count)
+	for kind in kinds:
+		var spans: int = KINDS[kind]["levels"]
+		if kind == "stair_core":
+			# The chosen span of levels first; if the core fits nowhere for it, each pair of
+			# adjacent levels in turn.
+			var low := _rng.randi_range(0, level_count - 2)
+			var high := _rng.randi_range(low + 1, level_count - 1)
+			var spans_to_try: Array = [[low, high]]
+			for pair_low in _shuffled_range(0, level_count - 2):
+				spans_to_try.append([pair_low, pair_low + 1])
+			for span: Array in spans_to_try:
+				if _attach_somewhere(kind, range(span[0], span[1] + 1), span[1] - span[0] + 1, false):
+					break
+			continue
+		var top := level_count - spans
+		var preferred: Array = []
+		if not first_on_level.is_empty() and first_on_level[0] <= top:
+			preferred = [first_on_level.pop_front()]
+		var levels := preferred + _shuffled_range(0, top)
+		_attach_somewhere(kind, levels, spans)
+	_join_core_levels()
+	_add_loops()
+	_lock_control_room_door()
+
+
+func _random_size(kind: String) -> Vector2i:
+	var low: Vector2i = KINDS[kind]["size_min"]
+	var high: Vector2i = KINDS[kind]["size_max"]
+	var size := Vector2i(_rng.randi_range(low.x, high.x), _rng.randi_range(low.y, high.y))
+	# The control room suite is laid out for its own orientation; every other kind may turn.
+	return Vector2i(size.y, size.x) if _rng.randi_range(0, 1) == 1 and kind != "control_room" else size
+
+
+func _designation(kind: String) -> String:
+	var number: int = _designation_counts.get(kind, 0) + 1
+	_designation_counts[kind] = number
+	if kind == "stair_core":
+		return "CORE " + char(64 + number)
+	var title := kind.replace("_", " ").to_upper()
+	return title if REQUIRED.get(kind, 0) == 1 and not ADDITIONAL_KINDS.has(kind) else "%s %d" % [title, number]
+
+
+func _add_area(kind: String, level: int, levels: int, footprint: Rect2i) -> Dictionary:
+	var area := {"id": areas.size(), "kind": kind, "designation": _designation(kind),
+		"level": level, "levels": levels, "footprint": footprint}
+	areas.append(area)
+	return area
+
+
+## True when the footprint overlaps no area on any of the given levels.
+func _free(footprint: Rect2i, first_level: int, levels: int) -> bool:
+	for area in areas:
+		var top: int = area["level"] + area["levels"] - 1
+		if top < first_level or area["level"] > first_level + levels - 1:
+			continue
+		if area["footprint"].intersects(footprint):
+			return false
+	return true
+
+
+## Tries each level in turn until the area attaches; a core spanning levels tries the
+## levels it spans as the level it attaches on.
+func _attach_somewhere(kind: String, levels: Array, spans: int, report := true) -> bool:
+	for level: int in levels:
+		var first: int = levels[0] if kind == "stair_core" else level
+		if _attach(kind, level, spans, first, 2 if kind == "stair_core" else 1):
+			return true
+	if kind == "stair_core":
+		for level: int in levels:
+			if _attach(kind, level, spans, levels[0]):
+				return true
+	if report:
+		push_error("BuildingPlan: no room to place %s (seed %d)" % [kind, seed_value])
+	return false
+
+
+## Places a new area beside an area already on the given level, joined to it by a doorway.
+## `first_level` is the lowest level the new area occupies (it differs from `level` for a core).
+## A core placed after others must touch areas on at least `levels_to_touch` of its levels;
+## the first core, placed before anything stands on the upper levels, need not.
+func _attach(kind: String, level: int, spans: int, first_level := -1, levels_to_touch := 1) -> bool:
+	if first_level < 0:
+		first_level = level
+	var hosts := _doorway_hosts(level)
+	if hosts.is_empty():
+		return false
+	var attempts := ATTACH_ATTEMPTS * (5 if kind == "stair_core" else 1)
+	# A core with no lobby yet on this level is offered first, so cores join their levels.
+	var waiting := hosts.filter(func(host: Dictionary) -> bool: return host["kind"] == "stair_core" and not _has_doorway(host, level))
+	for attempt in attempts:
+		var pool := waiting if attempt < attempts / 2 and not waiting.is_empty() else hosts
+		var host: Dictionary = pool[_rng.randi_range(0, pool.size() - 1)]
+		var size := _random_size(kind)
+		var side: Vector2i = AreaLayout.DIRECTIONS[_rng.randi_range(0, 3)]
+		var footprint := _beside(host["footprint"], size, side)
+		if not _free(footprint, first_level, spans):
+			continue
+		if levels_to_touch > 1 and _levels_touched(footprint, first_level, spans) < levels_to_touch:
+			continue
+		var area := _add_area(kind, first_level, spans, footprint)
+		_add_doorway(host, area, level)
+		return true
+	return false
+
+
+## Number of levels, among those given, on which the footprint shares a wall long enough
+## for a doorway with an area that accepts one there.
+func _levels_touched(footprint: Rect2i, first_level: int, levels: int) -> int:
+	var count := 0
+	for level in range(first_level, first_level + levels):
+		for other in _doorway_hosts(level):
+			if not _shared_wall(footprint, other["footprint"]).is_empty():
+				count += 1
+				break
+	return count
+
+
+## A rectangle of the given size touching the host on the given side, slid along that side
+## so that the shared wall is long enough for a doorway.
+func _beside(host: Rect2i, size: Vector2i, side: Vector2i) -> Rect2i:
+	var position := Vector2i.ZERO
+	if side.x != 0:
+		position.x = host.end.x if side.x > 0 else host.position.x - size.x
+		position.y = _rng.randi_range(host.position.y - size.y + MINIMUM_SHARED_WALL, host.end.y - MINIMUM_SHARED_WALL)
+	else:
+		position.y = host.end.y if side.y > 0 else host.position.y - size.y
+		position.x = _rng.randi_range(host.position.x - size.x + MINIMUM_SHARED_WALL, host.end.x - MINIMUM_SHARED_WALL)
+	return Rect2i(position, size)
+
+
+## The side of `a` that `b` touches, and the cells along it they share, or an empty result.
+func _shared_wall(a: Rect2i, b: Rect2i) -> Dictionary:
+	var side := Vector2i.ZERO
+	if a.end.x == b.position.x:
+		side = Vector2i(1, 0)
+	elif b.end.x == a.position.x:
+		side = Vector2i(-1, 0)
+	elif a.end.y == b.position.y:
+		side = Vector2i(0, 1)
+	elif b.end.y == a.position.y:
+		side = Vector2i(0, -1)
+	else:
+		return {}
+	var along_from: int
+	var along_to: int
+	if side.x != 0:
+		along_from = maxi(a.position.y, b.position.y)
+		along_to = mini(a.end.y, b.end.y)
+	else:
+		along_from = maxi(a.position.x, b.position.x)
+		along_to = mini(a.end.x, b.end.x)
+	if along_to - along_from < MINIMUM_SHARED_WALL:
+		return {}
+	return {"side": side, "from": along_from, "to": along_to}
+
+
+func _add_doorway(a: Dictionary, b: Dictionary, level: int) -> void:
+	var wall := _shared_wall(a["footprint"], b["footprint"])
+	var side: Vector2i = wall["side"]
+	var along := _rng.randi_range(wall["from"] + DOORWAY_MARGIN, wall["to"] - DOORWAY_MARGIN - 1)
+	var footprint: Rect2i = a["footprint"]
+	var cell := Vector2i.ZERO
+	if side.x != 0:
+		cell = Vector2i(footprint.end.x - 1 if side.x > 0 else footprint.position.x, along)
+	else:
+		cell = Vector2i(along, footprint.end.y - 1 if side.y > 0 else footprint.position.y)
+	doorways.append({"a": a["id"], "b": b["id"], "level": level, "cell": cell, "side": side, "locked": false})
+
+
+func _add_loops() -> void:
+	for level in level_count:
+		var present := _doorway_hosts(level)
+		for i in present.size():
+			for j in range(i + 1, present.size()):
+				var a: Dictionary = present[i]
+				var b: Dictionary = present[j]
+				if neighbours(a["id"]).has(b["id"]) or _shared_wall(a["footprint"], b["footprint"]).is_empty():
+					continue
+				if _rng.randf() < LOOP_PROBABILITY:
+					_add_doorway(a, b, level)
+
+
+func _shuffle(list: Array) -> void:
+	# Fisher-Yates with the plan's own generator; Array.shuffle() would use the global one.
+	for i in range(list.size() - 1, 0, -1):
+		var j := _rng.randi_range(0, i)
+		var held: Variant = list[i]
+		list[i] = list[j]
+		list[j] = held
+
+
+func _shuffled_range(from: int, to: int) -> Array:
+	var result := range(from, to + 1)
+	_shuffle(result)
+	return result
+
+
+## A core is of use only on levels where it has a lobby: on every level a core spans
+## without a doorway, one is added to any area it touches there.
+func _join_core_levels() -> void:
+	for core in areas:
+		if core["kind"] != "stair_core":
+			continue
+		for level in range(core["level"], core["level"] + core["levels"]):
+			if _has_doorway(core, level):
+				continue
+			for other in _doorway_hosts(level):
+				if other["id"] != core["id"] and not _shared_wall(core["footprint"], other["footprint"]).is_empty():
+					_add_doorway(core, other, level)
+					break
+		_complete_core(core)
+
+
+func _has_doorway(area: Dictionary, level: int) -> bool:
+	return doorways.any(func(d: Dictionary) -> bool:
+		return d["level"] == level and (d["a"] == area["id"] or d["b"] == area["id"]))
+
+
+## Last resort for a core that still opens on fewer than two of its levels: an additional
+## area is placed beside it on one of the others. The building then holds one more area
+## than the slots alone would give.
+func _complete_core(core: Dictionary) -> void:
+	var joined := range(core["level"], core["level"] + core["levels"]).filter(func(level: int) -> bool: return _has_doorway(core, level))
+	if joined.size() >= 2:
+		return
+	for level in range(core["level"], core["level"] + core["levels"]):
+		if _has_doorway(core, level):
+			continue
+		for attempt in ATTACH_ATTEMPTS:
+			var kind: String = ADDITIONAL_KINDS[_rng.randi_range(0, ADDITIONAL_KINDS.size() - 1)]
+			var footprint := _beside(core["footprint"], _random_size(kind), AreaLayout.DIRECTIONS[_rng.randi_range(0, 3)])
+			if _free(footprint, level, 1):
+				_add_doorway(core, _add_area(kind, level, 1, footprint), level)
+				return
+	push_error("BuildingPlan: %s opens on one level only (seed %d)" % [core["designation"], seed_value])
+
+
+## One doorway of the control room, not into a core, stays locked until access files exist
+## (docs/area_design.md, design specification section 2.4). Only one whose area beyond can
+## still be reached another way is chosen, so the lock never cuts the building in two.
+func _lock_control_room_door() -> void:
+	for doorway in doorways:
+		var other: int = doorway["b"] if doorway["a"] == 0 else (doorway["a"] if doorway["b"] == 0 else -1)
+		if other < 0 or areas[other]["kind"] == "stair_core":
+			continue
+		doorway["locked"] = true
+		if reachable_area_count(0) == areas.size():
+			return
+		doorway["locked"] = false
+
+
+## The doorways of an area on one level, in the area's own cells: { "cell": Vector2i (the
+## area's own wall cell), "side": Vector2i (outward), "locked": bool, "doorway": index }.
+func exits_for(area: Dictionary, level: int) -> Array[Dictionary]:
+	var origin: Vector2i = area["footprint"].position
+	var result: Array[Dictionary] = []
+	for index in doorways.size():
+		var doorway: Dictionary = doorways[index]
+		if doorway["level"] != level:
+			continue
+		if doorway["a"] == area["id"]:
+			result.append({"cell": doorway["cell"] - origin, "side": doorway["side"], "locked": doorway["locked"], "doorway": index})
+		elif doorway["b"] == area["id"]:
+			result.append({"cell": doorway["cell"] + doorway["side"] - origin, "side": -doorway["side"], "locked": doorway["locked"], "doorway": index})
+	return result

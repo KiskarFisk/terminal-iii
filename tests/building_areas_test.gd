@@ -1,0 +1,69 @@
+extends SceneTree
+## Verifies the interiors generated for the areas of the building plan: each fits its
+## footprint, every doorway of an area is open and reachable from every other, and the
+## breaker box beside the first doorway stands in front of an open cell.
+## Run: godot --headless --path . -s res://tests/building_areas_test.gd
+
+var failures := 0
+
+
+func _init() -> void:
+	for seed_value in range(40):
+		var plan := BuildingPlan.generate(seed_value)
+		for area in plan.areas:
+			var levels: Array = range(area["level"], area["level"] + area["levels"]) if area["kind"] == "stair_core" else [area["level"]]
+			for level: int in levels:
+				_verify_area(plan, area, level, "seed %d %s level %d" % [seed_value, area["designation"], level])
+	print("BUILDING AREAS TEST: %s" % ("PASSED" if failures == 0 else "FAILED (%d)" % failures))
+	quit(failures)
+
+
+func _verify_area(plan: BuildingPlan, area: Dictionary, level: int, label: String) -> void:
+	var layout := AreaLayout.for_area(plan, area, level)
+	var repeat := AreaLayout.for_area(plan, area, level)
+	_verify(layout.cells == repeat.cells and layout.exits == repeat.exits, label + ": identical output on repetition")
+	_verify(layout.size == area["footprint"].size, label + ": interior fits the footprint")
+	_verify(layout.exits.size() == plan.exits_for(area, level).size(), label + ": every doorway applied")
+	if layout.exits.is_empty():
+		return
+
+	var inside_cells: Array[Vector2i] = []
+	for exit in layout.exits:
+		var side: Vector2i = exit["side"]
+		var position: Vector3 = exit["position"]
+		var inside := Vector2i(floori(position.x / layout.cell_size - side.x * 0.5), floori(position.z / layout.cell_size - side.y * 0.5))
+		var door := inside + side
+		_verify(layout.is_open(door) and layout.door_cells.has(door), label + ": doorway cell open")
+		_verify(door.x == 0 or door.y == 0 or door.x == layout.size.x - 1 or door.y == layout.size.y - 1, label + ": doorway in the outer wall")
+		_verify(layout.is_open(inside), label + ": doorway leads inside")
+		inside_cells.append(inside)
+	var reachable := _reachable(layout, inside_cells[0])
+	for cell in inside_cells:
+		_verify(reachable.has(cell), label + ": every doorway reachable from the first")
+
+	var first: Dictionary = layout.exits[0]
+	var side: Vector2i = first["side"]
+	var right := Vector2i(-side.y, side.x)
+	_verify(layout.is_open(inside_cells[0] + right), label + ": room for the breaker box beside the first doorway")
+	if layout.has_terminal:
+		var terminal := Vector2i(floori(layout.terminal_position.x / layout.cell_size), floori(layout.terminal_position.z / layout.cell_size))
+		_verify(reachable.has(terminal), label + ": base terminal reachable")
+
+
+func _reachable(layout: AreaLayout, start: Vector2i) -> Dictionary:
+	var visited := {start: true}
+	var queue: Array[Vector2i] = [start]
+	while not queue.is_empty():
+		var cell: Vector2i = queue.pop_front()
+		for direction in AreaLayout.DIRECTIONS:
+			var next := cell + direction
+			if layout.is_open(next) and not visited.has(next):
+				visited[next] = true
+				queue.append(next)
+	return visited
+
+
+func _verify(condition: bool, description: String) -> void:
+	if not condition:
+		failures += 1
+		print("FAILED: " + description)
