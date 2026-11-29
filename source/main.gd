@@ -37,10 +37,14 @@ func _ready() -> void:
 
 	development_console = DevelopmentConsole.new()
 	development_console.player = player
+	development_console.building_seed = building_seed
 	add_child(development_console)
 
 
+## A seed set by the development console's SEED command, which reloads the scene, comes first.
 func _seed_from_arguments() -> int:
+	if Engine.has_meta("building_seed"):
+		return Engine.get_meta("building_seed")
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--seed="):
 			return int(argument.trim_prefix("--seed="))

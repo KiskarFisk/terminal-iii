@@ -88,7 +88,8 @@ A storage hall is a long room lined on both sides with storage terminals, with a
 |---|---|
 | Terminals | 20 on each side, 40 in all, with good space between them |
 | Uniformity | Most halls are completely identical. One or two terminals may be missing, and these gaps are the halls' only landmarks |
-| Indicative dimensions | About 3 m per terminal gives a hall about 60–70 m long; a terminal and its standing space take about 2 m on each side, and a 4–6 m aisle gives a hall about 9–10 m wide. Not fixed |
+| Dimensions | 62.5 × 10 m (50 × 8 cells), ceiling 3 m. Terminals at 3 m centres, 2.75 m clear at each end; a terminal and its standing space take 2.5 m on each side, leaving a 5 m aisle. The aisle (5 m) opens into the junction at each end |
+| Junctions and gaps | Junctions 5 m wide (4 cells), running across the whole set; 2.5 m of wall between columns of halls and outside the outer columns |
 
 ### 2.2 Storage set
 
@@ -110,8 +111,8 @@ Each end of a hall opens into a four-way junction. Straight ahead lies the next 
 
 | Property | Value |
 |---|---|
-| Halls per set | Varies by seed; about nine |
-| Connection to the building | Through the outer side corridors at the edge of the set |
+| Halls per set | Varies by seed: three or four columns, two or three rows (6 to 12 halls) |
+| Connection to the building | Through the ends of the junctions at the edge of the set; on the long walls a doorway opens only there |
 | Side corridors | Just long enough to give the next hall room |
 
 The regularity is deliberate: the player is lost not because the geometry is complicated but because every hall looks the same, so remembering which terminal holds what is the challenge. For the same reason, the base terminal's location hints matter more here; exact designations (hall and terminal number) suit this layout (design specification §4.2).
@@ -139,8 +140,9 @@ Hall, junction and hall lie in a straight line, so a column of halls is one long
 
 | Subject | Consequence |
 |---|---|
-| Terminal screens | A set holds several hundred terminals; one display pipeline each (about 5 MB of video memory) is too much. Storage terminals share a small pool of live pipelines, assigned to the terminals nearest the player; the others show a cheaper screen until approached |
-| Streaming unit | The hall, not the whole set |
+| Terminal screens | A set holds several hundred terminals; one display pipeline each (about 5 MB of video memory) is too much. Storage terminals share a small pool of live pipelines, assigned to the terminals nearest the player; the others show a dim phosphor glow until approached. Built so far: the glow only, as storage terminals hold nothing yet to display; the pool comes with data and terminals |
+| Terminal models | Instanced hall by hall (one mesh per part of the casing for each hall), so several hundred cost a few dozen draw calls |
+| Streaming unit | The hall, not the whole set. Built so far: the whole set at once, which the instancing keeps cheap; streaming by hall is to follow if building a set causes a hitch |
 
 ## 3. Office corridors
 
@@ -591,8 +593,8 @@ Staff facilities fill additional slots (§1.3).
 | 4 | Fittings for each kind (§1.6) |
 | 5 | Whether some kinds start without power, or dark |
 | 6 | Which carving method each kind uses |
-| 7 | Storage halls: exact spacing and dimensions (§2) |
-| 8 | Storage halls: what a terminal far from the player shows on its screen (§2.4) |
+| 7 | ~~Storage halls: exact spacing and dimensions (§2)~~ Answered: §2.1 |
+| 8 | ~~Storage halls: what a terminal far from the player shows on its screen (§2.4)~~ Answered: a dim glow, §2.4 |
 | 9 | Index ledgers: how much detail they give, and when they were printed (§11.2) |
 | 10 | Index terminal: what it shows beyond the base terminal's hints (§11.3) |
 | 11 | Distribution frames: labelling of blocks; whether patches persist and can be undone (§12.2) |

@@ -7,6 +7,7 @@ extends CanvasLayer
 const HISTORY_LIMIT := 50
 
 var player: Player
+var building_seed: int
 ## NAME -> {"handler": Callable, "syntax": String, "summary": String}
 var commands: Dictionary = {}
 
@@ -21,6 +22,7 @@ func _ready() -> void:
 	layer = 100
 	_register("HELP", _command_help, "HELP", "LIST COMMANDS")
 	_register("NOCLIP", _command_noclip, "NOCLIP [ON|OFF]", "TOGGLE NO-CLIP MOVEMENT: NO COLLISION OR GRAVITY; SPACE RISES, CTRL DESCENDS")
+	_register("SEED", _command_seed, "SEED [N|RANDOM]", "DISPLAY THE BUILDING SEED, OR GENERATE THE BUILDING AGAIN FROM SEED N OR A RANDOM SEED")
 
 	_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_panel.custom_minimum_size = Vector2(0, 360)
@@ -123,3 +125,17 @@ func _command_noclip(arguments: PackedStringArray) -> String:
 	else:
 		return "SYNTAX: " + commands["NOCLIP"]["syntax"]
 	return "NOCLIP " + ("ON" if player.noclip else "OFF")
+
+
+## Reloads the scene, so the building is generated afresh from the new seed and play starts
+## again in the control room.
+func _command_seed(arguments: PackedStringArray) -> String:
+	if arguments.is_empty():
+		return "BUILDING SEED: %d" % building_seed
+	var value := arguments[0].to_upper()
+	if value != "RANDOM" and not value.is_valid_int():
+		return "SYNTAX: " + commands["SEED"]["syntax"]
+	Engine.set_meta("building_seed", randi() if value == "RANDOM" else value.to_int())
+	player.input_blocked = false
+	get_tree().reload_current_scene.call_deferred()
+	return "GENERATING BUILDING FROM SEED %d" % Engine.get_meta("building_seed")

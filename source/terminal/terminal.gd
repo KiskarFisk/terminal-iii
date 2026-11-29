@@ -99,24 +99,31 @@ static func _box(size: Vector3, colour: Color, position: Vector3) -> MeshInstanc
 	return instance
 
 
+## Desk, monitor and keyboard. The monitor and keyboard sit on a render layer the screen's own
+## glow does not light; a light source that close would flood its own casing.
+const CASING_PARTS := [
+	{"size": Vector3(1.2, 0.75, 0.7), "colour": Color(0.35, 0.34, 0.31), "position": Vector3(0.0, 0.375, 0.0), "casing_layer": false},
+	{"size": Vector3(0.45, 0.42, 0.42), "colour": Color(0.6, 0.58, 0.52), "position": Vector3(0.0, 0.96, -0.05), "casing_layer": true},
+	{"size": Vector3(0.5, 0.03, 0.18), "colour": Color(0.5, 0.49, 0.45), "position": Vector3(0.0, 0.765, 0.22), "casing_layer": true},
+]
+const COLLISION_SIZE := Vector3(1.2, 1.17, 0.7)
+const COLLISION_CENTRE := Vector3(0.0, 0.585, 0.0)
+
+
 ## Desk, monitor and keyboard, with collision, added to the given node (screen facing +Z).
 ## Shared by working terminals and the dead consoles of the control room. Returns the body.
 static func add_casing(parent: Node3D) -> StaticBody3D:
-	parent.add_child(_box(Vector3(1.2, 0.75, 0.7), Color(0.35, 0.34, 0.31), Vector3(0.0, 0.375, 0.0)))
-	# The monitor and keyboard sit on a render layer the screen's own glow does not light;
-	# a light source that close would flood its own casing.
-	for part in [
-		_box(Vector3(0.45, 0.42, 0.42), Color(0.6, 0.58, 0.52), Vector3(0.0, 0.96, -0.05)),
-		_box(Vector3(0.5, 0.03, 0.18), Color(0.5, 0.49, 0.45), Vector3(0.0, 0.765, 0.22)),
-	]:
-		part.layers = CASING_LAYER
-		parent.add_child(part)
+	for part: Dictionary in CASING_PARTS:
+		var box := _box(part["size"], part["colour"], part["position"])
+		if part["casing_layer"]:
+			box.layers = CASING_LAYER
+		parent.add_child(box)
 	var body := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
 	var box_shape := BoxShape3D.new()
-	box_shape.size = Vector3(1.2, 1.17, 0.7)
+	box_shape.size = COLLISION_SIZE
 	shape.shape = box_shape
-	shape.position = Vector3(0.0, 0.585, 0.0)
+	shape.position = COLLISION_CENTRE
 	body.add_child(shape)
 	parent.add_child(body)
 	return body
@@ -150,7 +157,7 @@ func _build_model() -> void:
 	screen.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	add_child(screen)
 
-	var phosphor := _phosphor_colour()
+	var phosphor := phosphor_colour(phosphor_name)
 	var glow := _glow
 	glow.position = SCREEN_CENTRE + Vector3(0.0, 0.0, 0.5)
 	glow.light_color = phosphor
@@ -161,7 +168,7 @@ func _build_model() -> void:
 	add_child(glow)
 
 
-func _phosphor_colour() -> Color:
+static func phosphor_colour(phosphor: String) -> Color:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(DisplayController.PHOSPHOR_PATH))
-	var rgb: Array = parsed["phosphors"][phosphor_name]["linear_rgb"]
+	var rgb: Array = parsed["phosphors"][phosphor]["linear_rgb"]
 	return Color(rgb[0], rgb[1], rgb[2]).linear_to_srgb()

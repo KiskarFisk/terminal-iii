@@ -26,6 +26,7 @@ static func build(layout: AreaLayout) -> Area:
 	for exit in layout.exits:
 		if exit.has("doorway"):
 			_add_lintel(area, layout, exit)
+			_add_doorway_lamp(area, layout, exit)
 		else:
 			_add_exit(area, exit)
 	if not layout.exits.is_empty():
@@ -33,8 +34,83 @@ static func build(layout: AreaLayout) -> Area:
 	if layout.has_terminal:
 		_add_base_terminal(area, layout)
 	_add_props(area, layout)
+	_add_storage_terminals(area, layout)
 	_add_stairs(area, layout)
+	if layout.fog_density > 0.0:
+		_add_fog(area, layout)
 	return area
+
+
+## A fog volume over the whole area, thickening the building's fog inside it.
+static func _add_fog(area: Area, layout: AreaLayout) -> void:
+	var fog := FogVolume.new()
+	fog.shape = RenderingServer.FOG_VOLUME_SHAPE_BOX
+	fog.size = Vector3(layout.size.x * layout.cell_size, layout.ceiling_height, layout.size.y * layout.cell_size)
+	fog.position = fog.size * 0.5
+	var material := FogMaterial.new()
+	material.density = layout.fog_density
+	fog.material = material
+	area.add_child(fog)
+
+
+## Storage terminals, instanced hall by hall: one mesh per part of the casing for the whole hall,
+## and one body holding every desk's collision. Every screen shows the same dim phosphor glow,
+## on the area's circuit (docs/area_design.md section 2.4).
+## ponytail: no live display pipelines yet; give the nearest terminals a shared pool of them when
+## storage terminals hold data.
+static func _add_storage_terminals(area: Area, layout: AreaLayout) -> void:
+	if layout.storage_terminals.is_empty():
+		return
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = Color(0.02, 0.02, 0.02)
+	glow.roughness = 0.35
+	glow.emission_enabled = true
+	glow.emission = Terminal.phosphor_colour("P39")
+	glow.emission_energy_multiplier = 0.2
+	glow.set_meta("energy", 0.2)
+	area.lamp_materials.append(glow)
+	var screen := QuadMesh.new()
+	screen.size = Vector2(Terminal.SCREEN_SIZE, Terminal.SCREEN_SIZE)
+	screen.material = glow
+	var collision := BoxShape3D.new()
+	collision.size = Terminal.COLLISION_SIZE
+
+	var halls := {}
+	for terminal in layout.storage_terminals:
+		halls.get_or_add(terminal["hall"], []).append(terminal)
+	for hall: int in halls:
+		var placements: Array = halls[hall]
+		for part: Dictionary in Terminal.CASING_PARTS:
+			var box := BoxMesh.new()
+			box.size = part["size"]
+			var material := StandardMaterial3D.new()
+			material.albedo_color = part["colour"]
+			box.material = material
+			area.add_child(_instanced(box, placements, Transform3D(Basis(), part["position"])))
+		var screens := _instanced(screen, placements, Transform3D(Basis(), Terminal.SCREEN_CENTRE))
+		screens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		screens.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		area.add_child(screens)
+		var body := StaticBody3D.new()
+		for placement: Dictionary in placements:
+			var shape := CollisionShape3D.new()
+			shape.shape = collision
+			shape.transform = Transform3D(Basis(Vector3.UP, placement["yaw"]), placement["position"]).translated_local(Terminal.COLLISION_CENTRE)
+			body.add_child(shape)
+		area.add_child(body)
+
+
+## One mesh drawn at every placement ({ "position", "yaw" }), offset by the given transform.
+static func _instanced(mesh: Mesh, placements: Array, offset: Transform3D) -> MultiMeshInstance3D:
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.mesh = mesh
+	multimesh.instance_count = placements.size()
+	for i in placements.size():
+		multimesh.set_instance_transform(i, Transform3D(Basis(Vector3.UP, placements[i]["yaw"]), placements[i]["position"]) * offset)
+	var instance := MultiMeshInstance3D.new()
+	instance.multimesh = multimesh
+	return instance
 
 
 static func _surface_material(kind: int, colour: Color, tile_size: float, roughness: float) -> ShaderMaterial:
@@ -162,8 +238,10 @@ static func _add_fixtures(area: Area, layout: AreaLayout) -> void:
 		light.shadow_enabled = true
 		# ponytail: distance fade culls far lights; switch to per-area light pooling if the frame budget suffers.
 		light.distance_fade_enabled = true
-		light.distance_fade_begin = 22.0
+		light.distance_fade_begin = layout.light_fade_distance
 		light.distance_fade_length = 6.0
+		# Shadows stop at the general distance even where the light reaches further (storage sets).
+		light.distance_fade_shadow = minf(layout.light_fade_distance, 22.0)
 		area.add_child(light)
 		area.lights.append(light)
 
@@ -350,6 +428,29 @@ static func _add_stairs(area: Area, layout: AreaLayout) -> void:
 			panel.position.z = 0.007
 	for lamp in layout.wall_lamps:
 		_add_wall_lamp(area, lamp["position"], lamp["yaw"], lamp["energy"])
+
+
+## A small lamp in the head of a doorway, on the area's circuit, so the way through the wall is
+## never in the dark. Each area lights its own half of the doorway, either side of the door.
+static func _add_doorway_lamp(area: Area, layout: AreaLayout, exit: Dictionary) -> void:
+	var side: Vector2i = exit["side"]
+	var centre: Vector3 = exit["position"] + Vector3(side.x, 0.0, side.y) * layout.cell_size * 0.4
+	var lamp := _powered_box(area, Vector3(0.3, 0.04, 0.12), FIXTURE_COLOUR, 2.5)
+	lamp.position = centre + Vector3.UP * (SlidingDoor.OPENING_HEIGHT - 0.02)
+	lamp.rotation.y = atan2(side.x, side.y)
+	lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	area.add_child(lamp)
+	var light := OmniLight3D.new()
+	light.position = centre + Vector3.UP * (SlidingDoor.OPENING_HEIGHT - 0.12)
+	light.light_color = FIXTURE_COLOUR
+	light.light_energy = 0.6
+	light.omni_range = 3.5
+	light.shadow_enabled = true
+	light.distance_fade_enabled = true
+	light.distance_fade_begin = 22.0
+	light.distance_fade_length = 6.0
+	area.add_child(light)
+	area.lights.append(light)
 
 
 ## A caged bulkhead lamp on a wall, facing along the yaw, on the area's circuit.

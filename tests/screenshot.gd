@@ -8,6 +8,8 @@ extends Node
 ## (with --closed, leaves it shut). --stairs stands at the foot of the first core's stair looking
 ## up; --stair-sign stands back to read its level sign. --tunnel stands inside the first service
 ## tunnel on level 0, looking along it.
+## --storage stands in the first hall of the storage set, looking down the aisle. --hand-lamp
+## switches the hand lamp on.
 
 const SETTLE_FRAMES := 90
 
@@ -80,6 +82,20 @@ func _ready() -> void:
 			main.player.camera.rotation.x = 0.0
 			main.building.update_now()
 			break
+	if OS.get_cmdline_user_args().has("--storage"):
+		# In the first hall of the storage set, beside its first terminal, looking down the aisle.
+		var storage: Dictionary = main.plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "storage_set")[0]
+		var layout := AreaLayout.for_area(main.plan, storage, storage["level"])
+		var terminals := layout.storage_terminals.filter(func(t: Dictionary) -> bool: return t["hall"] == 1)
+		var first: Vector3 = terminals[0]["position"]
+		var down: Vector3 = (terminals[1]["position"] - first).normalized()
+		var across := Vector3(sin(terminals[0]["yaw"]), 0.0, cos(terminals[0]["yaw"]))
+		main.player.global_position = main.building.area_origin(storage, storage["level"]) + first + across * 2.5 - down * 1.5
+		main.player.rotation.y = atan2(-down.x, -down.z)
+		main.player.camera.rotation.x = 0.0
+		main.building.update_now()
+	if OS.get_cmdline_user_args().has("--hand-lamp"):
+		main.player.hand_lamp.visible = true
 	if OS.get_cmdline_user_args().has("--unpowered"):
 		main.area.set_powered(false)
 	if OS.get_cmdline_user_args().has("--breaker"):

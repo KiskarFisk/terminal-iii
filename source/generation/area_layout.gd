@@ -58,6 +58,10 @@ var terminal_yaw := 0.0
 var player_position := Vector3.ZERO
 ## The player looks along local -Z.
 var player_yaw := 0.0
+## Fog density added by a fog volume over the whole area, on top of the building's own.
+var fog_density := 0.0
+## Distance from the player at which the fixtures' lights fade out.
+var light_fade_distance := 22.0
 
 var _rng := RandomNumberGenerator.new()
 ## Open nodes, as a set.
@@ -543,6 +547,8 @@ static func for_area(plan: BuildingPlan, area: Dictionary, level: int) -> AreaLa
 			layout = generate_core(plan, area, level)
 		"service_tunnel":
 			layout = generate_tunnel(plan, area)
+		"storage_set":
+			layout = generate_storage_set(seed_value, size, exits_wanted)
 		"plant_room":
 			layout = generate_hall(seed_value, size, exits_wanted, area["levels"] * BuildingPlan.STOREY_HEIGHT - 0.6)
 		_:
@@ -954,3 +960,145 @@ func _fit_tunnel(path: Array[Vector2i], designation: String) -> void:
 			out = -out
 		signs.append({"text": designation, "position": _metres(Vector2(path[index]) + Vector2(0.5, 0.5)) + out * (half - 0.03) + Vector3.UP * 1.65,
 			"yaw": atan2(-out.x, -out.z), "glyph_height": 0.14, "ink": Color(0.92, 0.8, 0.2), "background": Color(0.1, 0.1, 0.1), "board": true})
+
+
+# ---------------------------------------------------------------------------
+# Storage set (docs/area_design.md section 2)
+# ---------------------------------------------------------------------------
+#
+# Halls stand in columns along the long axis of the set, with a junction across the whole set
+# at each end of every row of halls. In cells, along the long axis:
+#
+#   border wall | junction (4) | wall | hall (50) | wall | junction (4) | ... | border wall
+#
+# and across it: border wall, a gap of 2, then each column (a hall 8 wide followed by a gap of 2),
+# then the border wall. A hall opens into the junction at each end through its aisle, 4 cells
+# wide, so a column of halls is one long sightline. Storage terminals stand along both side
+# walls, 20 a side at 3 m, numbered on through the halls of the set.
+
+const STORAGE_HALL_LENGTH := 50
+const STORAGE_HALL_WIDTH := 8
+const STORAGE_AISLE := 4
+const STORAGE_JUNCTION := 4
+const STORAGE_GAP := 2
+const STORAGE_ROW_PITCH := STORAGE_JUNCTION + STORAGE_HALL_LENGTH + 2
+const STORAGE_TERMINALS_PER_SIDE := 20
+const STORAGE_TERMINAL_PITCH := 3.0
+## Distance from the side wall to a storage terminal's origin, the middle of its desk.
+const STORAGE_TERMINAL_SETBACK := 0.45
+const STORAGE_CEILING := 3.0
+## Added to the building's 0.012, for about 0.04: the view ends at roughly 80 to 100 m.
+const STORAGE_FOG_DENSITY := 0.028
+const STORAGE_LIGHT_FADE := 85.0
+const STORAGE_FIXTURE_SPACING := 5
+
+## Each storage terminal: { "position": Vector3, "yaw": float (its screen faces local +Z),
+## "number": int, "hall": int }.
+var storage_terminals: Array[Dictionary] = []
+
+
+## Size of a storage set with the given grid of halls: across the halls in x, along them in y.
+static func storage_set_size(columns: int, rows: int) -> Vector2i:
+	return Vector2i(2 + STORAGE_GAP + columns * (STORAGE_HALL_WIDTH + STORAGE_GAP),
+		2 + STORAGE_JUNCTION + rows * STORAGE_ROW_PITCH)
+
+
+## Cells along one wall of a storage set, counted from its corner, where a doorway may open. A
+## short wall is the end of a junction along its whole length; a long wall only at the ends of the
+## junctions, on their two middle cells, so the breaker box beside the doorway stands in the
+## junction too.
+static func storage_doorway_cells(area_size: Vector2i, wall_runs_along_x: bool) -> Array:
+	var length := area_size.x if wall_runs_along_x else area_size.y
+	if length < maxi(area_size.x, area_size.y):
+		return range(1, length - 1)
+	var result := []
+	for start in range(1, length - STORAGE_JUNCTION, STORAGE_ROW_PITCH):
+		result.append_array([start + 1, start + 2])
+	return result
+
+
+static func generate_storage_set(seed_value: int, area_size: Vector2i, wanted: Array) -> AreaLayout:
+	var layout := AreaLayout.new()
+	layout._begin(seed_value, area_size)
+	layout.ceiling_height = STORAGE_CEILING
+	layout.floor_colour = Color(0.36, 0.37, 0.38)
+	layout.floor_tile_size = 0.6
+	layout.fog_density = STORAGE_FOG_DENSITY
+	layout.light_fade_distance = STORAGE_LIGHT_FADE
+	layout._carve_storage_set()
+	layout._apply_exits(wanted)
+	return layout
+
+
+func _carve_storage_set() -> void:
+	var along_z := size.y > size.x
+	var length := maxi(size.x, size.y)
+	var breadth := mini(size.x, size.y)
+	var columns := (breadth - 2 - STORAGE_GAP) / (STORAGE_HALL_WIDTH + STORAGE_GAP)
+	var rows := (length - 2 - STORAGE_JUNCTION) / STORAGE_ROW_PITCH
+	var to_cell := func(along: int, across: int) -> Vector2i:
+		return Vector2i(across, along) if along_z else Vector2i(along, across)
+	var to_point := func(along: float, across: float) -> Vector3:
+		return Vector3(across, 0.0, along) if along_z else Vector3(along, 0.0, across)
+	var open_block := func(along: int, across: int, along_count: int, across_count: int) -> Rect2i:
+		var a: Vector2i = to_cell.call(along, across)
+		var b: Vector2i = to_cell.call(along + along_count - 1, across + across_count - 1)
+		_open_cells(a, b)
+		return Rect2i(a.min(b), (b - a).abs() + Vector2i.ONE)
+	var yaw_of := func(direction: Vector3) -> float:
+		return atan2(direction.x, direction.z)
+	var s := cell_size
+	var along_direction: Vector3 = to_point.call(1.0, 0.0)
+	var across_direction: Vector3 = to_point.call(0.0, 1.0)
+	var plate := {"glyph_height": 0.1, "ink": Color(0.92, 0.8, 0.2), "background": Color(0.1, 0.1, 0.1), "board": true}
+	var per_hall := 2 * STORAGE_TERMINALS_PER_SIDE
+
+	for row in rows + 1:
+		var start := 1 + row * STORAGE_ROW_PITCH
+		room_cells.append(open_block.call(start, 1, STORAGE_JUNCTION, breadth - 2))
+		for across in range(3, breadth - 2, STORAGE_FIXTURE_SPACING):
+			fixtures.append({"position": to_point.call((start + STORAGE_JUNCTION * 0.5) * s, (across + 0.5) * s), "energy": 0.8})
+
+	for row in rows:
+		var hall_start := 2 + STORAGE_JUNCTION + row * STORAGE_ROW_PITCH
+		for column in columns:
+			var hall := row * columns + column + 1
+			var side_start := 1 + STORAGE_GAP + column * (STORAGE_HALL_WIDTH + STORAGE_GAP)
+			room_cells.append(open_block.call(hall_start, side_start, STORAGE_HALL_LENGTH, STORAGE_HALL_WIDTH))
+			var aisle_start := side_start + (STORAGE_HALL_WIDTH - STORAGE_AISLE) / 2
+			for end in [hall_start - 1, hall_start + STORAGE_HALL_LENGTH]:
+				open_block.call(end, aisle_start, 1, STORAGE_AISLE)
+			var middle := (side_start + STORAGE_HALL_WIDTH * 0.5) * s
+			for along in range(hall_start + 2, hall_start + STORAGE_HALL_LENGTH, STORAGE_FIXTURE_SPACING):
+				fixtures.append({"position": to_point.call((along + 0.5) * s, middle), "energy": 1.0})
+
+			# Now and then a terminal or two is missing: the only landmarks in the halls.
+			var missing := {}
+			if _rng.randf() < 0.5:
+				for i in _rng.randi_range(1, 2):
+					missing[_rng.randi_range(0, per_hall - 1)] = true
+			var first_number := (hall - 1) * per_hall + 1
+			var end_margin := (STORAGE_HALL_LENGTH * s - STORAGE_TERMINALS_PER_SIDE * STORAGE_TERMINAL_PITCH) * 0.5
+			for index in per_hall:
+				if missing.has(index):
+					continue
+				var far_side := index >= STORAGE_TERMINALS_PER_SIDE
+				var along := hall_start * s + end_margin + STORAGE_TERMINAL_PITCH * (index % STORAGE_TERMINALS_PER_SIDE + 0.5)
+				var across := (side_start + STORAGE_HALL_WIDTH) * s - STORAGE_TERMINAL_SETBACK if far_side else side_start * s + STORAGE_TERMINAL_SETBACK
+				var facing: Vector3 = -across_direction if far_side else across_direction
+				var position: Vector3 = to_point.call(along, across)
+				storage_terminals.append({"position": position, "yaw": yaw_of.call(facing), "number": first_number + index, "hall": hall})
+				# Its number, on a label on the front of the desk.
+				signs.append({"text": "%04d" % (first_number + index), "position": position + facing * 0.352 + Vector3.UP * 0.62,
+					"yaw": yaw_of.call(facing), "glyph_height": 0.07, "ink": Color(0.08, 0.08, 0.08), "background": Color(0.86, 0.85, 0.8)})
+
+			# On the wall beside the aisle at each end: the hall's number inside, and on the junction
+			# side its number and the terminals it holds.
+			var stub := (side_start + 1) * s
+			for end in [[hall_start * s, 1.0], [(hall_start + STORAGE_HALL_LENGTH) * s, -1.0]]:
+				var face: Vector3 = to_point.call(end[0], stub)
+				var inward: Vector3 = along_direction * end[1]
+				signs.append(plate.merged({"text": "HALL %d" % hall, "position": face + inward * 0.035 + Vector3.UP * 2.0,
+					"yaw": yaw_of.call(inward)}))
+				signs.append(plate.merged({"text": "HALL %d\nTERMINALS %04d-%04d" % [hall, first_number, first_number + per_hall - 1],
+					"position": face - inward * (s + 0.035) + Vector3.UP * 1.8, "yaw": yaw_of.call(-inward)}))

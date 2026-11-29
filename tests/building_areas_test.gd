@@ -41,6 +41,17 @@ func _verify_area(plan: BuildingPlan, area: Dictionary, level: int, label: Strin
 	for cell in inside_cells:
 		_verify(reachable.has(cell), label + ": every doorway reachable from the first")
 
+	if area["kind"] == "storage_set":
+		_verify(reachable.size() == layout.open_cell_count(), label + ": every hall and junction reachable")
+		var per_hall := {}
+		for terminal in layout.storage_terminals:
+			per_hall[terminal["hall"]] = per_hall.get(terminal["hall"], 0) + 1
+			var cell := Vector2i(floori(terminal["position"].x / layout.cell_size), floori(terminal["position"].z / layout.cell_size))
+			_verify(layout.is_open(cell), label + ": storage terminal %d on an open cell" % terminal["number"])
+		_verify(per_hall.size() >= 6, label + ": at least six halls")
+		for hall: int in per_hall:
+			_verify(per_hall[hall] >= 38, label + ": hall %d holds 38 to 40 storage terminals" % hall)
+
 	var first: Dictionary = layout.exits[0]
 	var side: Vector2i = first["side"]
 	var right := Vector2i(-side.y, side.x)

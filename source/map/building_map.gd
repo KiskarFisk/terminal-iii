@@ -23,6 +23,7 @@ const KIND_COLOURS := {
 	"cable_vault": Color(0.4, 0.4, 0.45),
 	"media_vault": Color(0.45, 0.35, 0.55),
 	"service_tunnel": Color(0.55, 0.52, 0.48),
+	"storage_set": Color(0.3, 0.42, 0.62),
 }
 
 

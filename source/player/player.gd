@@ -2,6 +2,7 @@ class_name Player
 extends CharacterBody3D
 ## First-person controller: walk (W A S D), run (Shift), crouch (Ctrl or C),
 ## mouse look. Escape releases the pointer; a click captures it again.
+## F switches the hand lamp on and off.
 ## E at a breaker box switches the area's power. E at a powered terminal locks the
 ## view to its screen and sends the keyboard to its console; Escape returns to walking.
 
@@ -28,6 +29,8 @@ const NOCLIP_SPEED := 4.0
 const NOCLIP_FAST_SPEED := 12.0
 
 var camera := Camera3D.new()
+## The hand lamp the player carries: an incandescent torch, switched on and off with F.
+var hand_lamp := SpotLight3D.new()
 ## The terminal in use, or null while walking.
 var terminal: Terminal = null
 ## Set while the development console is open: the player ignores the keyboard and mouse.
@@ -54,6 +57,18 @@ func _ready() -> void:
 	camera.fov = 75.0
 	camera.near = 0.05
 	add_child(camera)
+	# Held low and to the right, so its shadows fall visibly behind what it lights.
+	hand_lamp.position = Vector3(0.18, -0.2, -0.1)
+	hand_lamp.light_color = Color(1.0, 0.9, 0.75)
+	hand_lamp.light_energy = 2.5
+	hand_lamp.spot_range = 18.0
+	hand_lamp.spot_angle = 30.0
+	# Concentrated in the middle, fading towards the edge rather than a hard disc.
+	hand_lamp.spot_angle_attenuation = 1.8
+	hand_lamp.spot_attenuation = 1.2
+	hand_lamp.shadow_enabled = true
+	hand_lamp.visible = false
+	camera.add_child(hand_lamp)
 	_apply_height()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -79,6 +94,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		elif event.physical_keycode == KEY_E:
 			_interact()
+		elif event.physical_keycode == KEY_F:
+			hand_lamp.visible = not hand_lamp.visible
 	elif event is InputEventMouseButton and event.pressed:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 

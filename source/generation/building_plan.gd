@@ -33,14 +33,17 @@ const KINDS := {
 	"fire_suppression": {"size_min": Vector2i(18, 14), "size_max": Vector2i(24, 18), "levels": 1},
 	"cable_vault": {"size_min": Vector2i(16, 14), "size_max": Vector2i(22, 18), "levels": 1},
 	"media_vault": {"size_min": Vector2i(20, 16), "size_max": Vector2i(28, 22), "levels": 1},
+	## Sizes follow from the grid of halls (AreaLayout.storage_set_size()): three or four columns, two or three rows.
+	"storage_set": {"size_min": Vector2i(34, 118), "size_max": Vector2i(44, 174), "levels": 1},
 }
 ## Test configuration (design notes: a small building to walk and check; not the real size).
 const LEVEL_COUNT := 3
 ## One climate plant (it holds the environmental terminal); fire suppression plants one per district,
 ## two in the test building; two transmission rooms; one index room, placed near the control room;
 ## cable vaults and battery and switchgear rooms one per district, two of each in the test building;
-## one media vault; one media handling room (docs/area_design.md sections 8 to 15).
-const REQUIRED := {"control_room": 1, "plant_room": 1, "stair_core": 2, "office_corridors": 3, "climate_plant": 1, "fire_suppression": 2,
+## one media vault; one media handling room (docs/area_design.md sections 8 to 15); one storage set
+## in the test building (section 2).
+const REQUIRED := {"storage_set": 1, "control_room": 1, "plant_room": 1, "stair_core": 2, "office_corridors": 3, "climate_plant": 1, "fire_suppression": 2,
 	"transmission_room": 2, "index_room": 1, "cable_vault": 2, "media_vault": 1,
 	"battery_room": 2, "media_handling": 1}
 ## Additional slots: workshops and staff facilities (docs/area_design.md sections 16 and 17), and
@@ -204,6 +207,9 @@ func _place() -> void:
 
 
 func _random_size(kind: String) -> Vector2i:
+	if kind == "storage_set":
+		var grid := AreaLayout.storage_set_size(_rng.randi_range(3, 4), _rng.randi_range(2, 3))
+		return Vector2i(grid.y, grid.x) if _rng.randi_range(0, 1) == 1 else grid
 	var low: Vector2i = KINDS[kind]["size_min"]
 	var high: Vector2i = KINDS[kind]["size_max"]
 	var size := Vector2i(_rng.randi_range(low.x, high.x), _rng.randi_range(low.y, high.y))
@@ -275,6 +281,8 @@ func _attach(kind: String, level: int, spans: int, first_level := -1, levels_to_
 		var footprint := _beside(host["footprint"], size, side)
 		if not _free(footprint, first_level, spans):
 			continue
+		if _doorway_choices(host, {"kind": kind, "footprint": footprint}).is_empty():
+			continue
 		if levels_to_touch > 1 and _levels_touched(footprint, first_level, spans) < levels_to_touch:
 			continue
 		var area := _add_area(kind, first_level, spans, footprint)
@@ -289,7 +297,7 @@ func _levels_touched(footprint: Rect2i, first_level: int, levels: int) -> int:
 	var count := 0
 	for level in range(first_level, first_level + levels):
 		for other in _doorway_hosts(level):
-			if not _shared_wall(footprint, other["footprint"]).is_empty():
+			if not _doorway_choices({"kind": "stair_core", "footprint": footprint}, other).is_empty():
 				count += 1
 				break
 	return count
@@ -334,10 +342,34 @@ func _shared_wall(a: Rect2i, b: Rect2i) -> Dictionary:
 	return {"side": side, "from": along_from, "to": along_to}
 
 
+## Positions along the wall two areas share where a doorway may open: clear of the corners, and
+## where both areas accept one.
+func _doorway_choices(a: Dictionary, b: Dictionary) -> Array:
+	var wall := _shared_wall(a["footprint"], b["footprint"])
+	if wall.is_empty():
+		return []
+	var side: Vector2i = wall["side"]
+	return range(wall["from"] + DOORWAY_MARGIN, wall["to"] - DOORWAY_MARGIN).filter(func(along: int) -> bool:
+		return _opens_at(a, side, along) and _opens_at(b, side, along))
+
+
+## Whether a doorway may open at this position on a wall of the area running in the side's
+## direction. A storage set opens on its long walls only at the ends of its junctions
+## (docs/area_design.md section 2.2).
+func _opens_at(area: Dictionary, side: Vector2i, along: int) -> bool:
+	if area["kind"] != "storage_set":
+		return true
+	var rect: Rect2i = area["footprint"]
+	var runs_along_x := side.y != 0
+	var local := along - (rect.position.x if runs_along_x else rect.position.y)
+	return AreaLayout.storage_doorway_cells(rect.size, runs_along_x).has(local)
+
+
 func _add_doorway(a: Dictionary, b: Dictionary, level: int) -> void:
 	var wall := _shared_wall(a["footprint"], b["footprint"])
 	var side: Vector2i = wall["side"]
-	var along := _rng.randi_range(wall["from"] + DOORWAY_MARGIN, wall["to"] - DOORWAY_MARGIN - 1)
+	var choices := _doorway_choices(a, b)
+	var along: int = choices[_rng.randi_range(0, choices.size() - 1)]
 	var footprint: Rect2i = a["footprint"]
 	var cell := Vector2i.ZERO
 	if side.x != 0:
@@ -354,7 +386,7 @@ func _add_loops() -> void:
 			for j in range(i + 1, present.size()):
 				var a: Dictionary = present[i]
 				var b: Dictionary = present[j]
-				if neighbours(a["id"]).has(b["id"]) or _shared_wall(a["footprint"], b["footprint"]).is_empty():
+				if neighbours(a["id"]).has(b["id"]) or _doorway_choices(a, b).is_empty():
 					continue
 				if _rng.randf() < LOOP_PROBABILITY:
 					_add_doorway(a, b, level)
@@ -385,7 +417,7 @@ func _join_core_levels() -> void:
 			if _has_doorway(core, level):
 				continue
 			for other in _doorway_hosts(level):
-				if other["id"] != core["id"] and not _shared_wall(core["footprint"], other["footprint"]).is_empty():
+				if other["id"] != core["id"] and not _doorway_choices(core, other).is_empty():
 					_add_doorway(core, other, level)
 					break
 		_complete_core(core)
@@ -582,9 +614,10 @@ func _tunnel_end(area: Dictionary, toward: Dictionary, level: int) -> Dictionary
 	var side: Vector2i = sides[0] if _rng.randf() < 0.75 else sides[1]
 	var along_low := (rect.position.y if side.x != 0 else rect.position.x) + DOORWAY_MARGIN
 	var along_high := (rect.end.y if side.x != 0 else rect.end.x) - DOORWAY_MARGIN - 1
-	if along_high < along_low:
+	var allowed := range(along_low, along_high + 1).filter(func(along: int) -> bool: return _opens_at(area, side, along))
+	if allowed.is_empty():
 		return {}
-	var along := _rng.randi_range(along_low, along_high)
+	var along: int = allowed[_rng.randi_range(0, allowed.size() - 1)]
 	var wall := Vector2i(rect.end.x - 1 if side.x > 0 else rect.position.x, along) if side.x != 0 else Vector2i(along, rect.end.y - 1 if side.y > 0 else rect.position.y)
 	# Keep clear of the area's other doorways on this level.
 	for doorway in doorways:
