@@ -401,13 +401,15 @@ terminal-iii/
     building/
       building.gd               Building: streams the areas of the plan around the player; keeps their state
       sliding_door.gd           SlidingDoor: door of a plan doorway; opened with E, closes itself
+      sign.gd                   Sign: lettering and signs drawn with the IBM VGA font ROM
       area.gd                   Area: one area at run time; its power circuit (breaker box)
       wall_clock.gd             WallClock: electric clock; runs while its area is powered
     generation/
       building_plan.gd          BuildingPlan: the whole building's areas, levels, footprints and doorways
       area_layout.gd            AreaLayout: one area's description from a seed (plain data); carving
                                 methods: corridor maze, control room suite, double-loaded office
-                                corridor, plain hall (stand-in for plant room and cores)
+                                corridor, stair core (dog-leg stair in an enclosed well), plain hall
+                                (stand-in for the plant room)
       area_builder.gd           AreaBuilder: mesh, collision, fixtures, exits, breaker box, terminal placeholder
     rendering/
       building_surface.gdshader procedural wall, floor and ceiling surfaces
@@ -437,6 +439,8 @@ terminal-iii/
     generation_test.gd          headless: area layouts (maze, control suite)
     building_plan_test.gd       headless: building plan rules over 200 seeds
     building_areas_test.gd      headless: every area's interior fits its footprint and reaches its doorways
+    stair_climb_test.tscn       walks up and down a stair core with physics (`godot --headless --path .
+                                res://tests/stair_climb_test.tscn -- --seed=N`)
                                 (`godot --headless --path . -s res://tests/generation_test.gd`)
     screenshot.tscn             renders and saves a screenshot
                                 (`godot --path . res://tests/screenshot.tscn -- --seed=N --output=PATH --yaw=DEGREES`)

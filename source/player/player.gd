@@ -47,6 +47,8 @@ var _transition: Tween = null
 
 func _ready() -> void:
 	_capsule.radius = 0.3
+	# Long enough to stay on a flight of stairs going down rather than bounce off each step.
+	floor_snap_length = 0.4
 	_collision.shape = _capsule
 	add_child(_collision)
 	camera.fov = 75.0

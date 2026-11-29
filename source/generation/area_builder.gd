@@ -33,6 +33,7 @@ static func build(layout: AreaLayout) -> Area:
 	if layout.has_terminal:
 		_add_base_terminal(area, layout)
 	_add_props(area, layout)
+	_add_stairs(area, layout)
 	return area
 
 
@@ -64,6 +65,8 @@ static func _build_mesh(layout: AreaLayout) -> ArrayMesh:
 	var s := layout.cell_size
 	var h := layout.ceiling_height
 	var up := Vector3.UP * h
+	# Walls may rise above the ceiling to meet the floor of the level above (stair cores).
+	var wall_up := Vector3.UP * (layout.wall_height if layout.wall_height > 0.0 else h)
 	for z in layout.size.y:
 		for x in layout.size.x:
 			var cell := Vector2i(x, z)
@@ -73,8 +76,10 @@ static func _build_mesh(layout: AreaLayout) -> ArrayMesh:
 			var b := Vector3((x + 1) * s, 0.0, z * s)
 			var c := Vector3((x + 1) * s, 0.0, (z + 1) * s)
 			var d := Vector3(x * s, 0.0, (z + 1) * s)
-			_add_quad(floor_tool, a, b, c, d, Vector3.UP)
-			_add_quad(ceiling_tool, a + up, d + up, c + up, b + up, Vector3.DOWN)
+			if not layout.open_below.has(cell):
+				_add_quad(floor_tool, a, b, c, d, Vector3.UP)
+			if not layout.open_above.has(cell):
+				_add_quad(ceiling_tool, a + up, d + up, c + up, b + up, Vector3.DOWN)
 
 			var centre := Vector3((x + 0.5) * s, 0.0, (z + 0.5) * s)
 			for direction in AreaLayout.DIRECTIONS:
@@ -85,14 +90,25 @@ static func _build_mesh(layout: AreaLayout) -> ArrayMesh:
 				var edge := centre + outward * s * 0.5
 				var left_point := edge - right * s * 0.5
 				var right_point := edge + right * s * 0.5
-				_add_quad(wall_tool, left_point + up, right_point + up, right_point, left_point, -outward)
+				_add_quad(wall_tool, left_point + wall_up, right_point + wall_up, right_point, left_point, -outward)
+			# Round a hole in the ceiling, the edge of the slab between the ceiling and the floor above.
+			if layout.open_above.has(cell):
+				for direction in AreaLayout.DIRECTIONS:
+					if layout.open_above.has(cell + direction) or not layout.is_open(cell + direction):
+						continue
+					var outward := Vector3(direction.x, 0.0, direction.y)
+					var right := outward.cross(Vector3.UP)
+					var edge := centre + outward * s * 0.5
+					var left_point := edge - right * s * 0.5
+					var right_point := edge + right * s * 0.5
+					_add_quad(wall_tool, left_point + wall_up, right_point + wall_up, right_point + up, left_point + up, -outward)
 
 	var mesh := ArrayMesh.new()
 	floor_tool.set_material(_surface_material(1, layout.floor_colour, layout.floor_tile_size, 0.6))
 	floor_tool.commit(mesh)
 	ceiling_tool.set_material(_surface_material(2, Color(0.82, 0.82, 0.79), 0.6, 0.9))
 	ceiling_tool.commit(mesh)
-	wall_tool.set_material(_surface_material(0, Color(0.74, 0.73, 0.68), 0.6, 0.85))
+	wall_tool.set_material(_surface_material(0, layout.wall_colour, 0.6, 0.85))
 	wall_tool.commit(mesh)
 	return mesh
 
@@ -274,3 +290,91 @@ static func _add_lintel(area: Area, layout: AreaLayout, exit: Dictionary) -> voi
 	var lintel := _box(Vector3(layout.cell_size + 0.04, head, layout.cell_size), Color(0.7, 0.69, 0.64))
 	lintel.position = exit["position"] + outward * layout.cell_size * 0.5 + Vector3(0.0, SlidingDoor.OPENING_HEIGHT + head * 0.5, 0.0)
 	area.add_child(lintel)
+
+
+## Flights of steps, the solid boxes of a stair (landings, well walls, rails) and signs.
+## Each flight is drawn as steps but walked as a smooth ramp beneath their nosings, so the
+## player rises evenly instead of catching on every riser.
+static func _add_stairs(area: Area, layout: AreaLayout) -> void:
+	var concrete := Color(0.5, 0.5, 0.48)
+	for flight in layout.flights:
+		var direction: Vector3 = flight["direction"]
+		var start: Vector3 = flight["start"]
+		var base: float = flight["base"]
+		var rise: float = flight["rise"]
+		var run: float = flight["run"]
+		var width: float = flight["width"]
+		var risers: int = flight["risers"]
+		var riser := rise / risers
+		var going := run / risers
+		var yaw := atan2(direction.x, direction.z)
+		for i in risers:
+			var step := _box(Vector3(width, riser + 0.15, going), concrete)
+			step.position = start + direction * going * (i + 0.5) + Vector3.UP * (base + riser * (i + 1) - (riser + 0.15) * 0.5)
+			step.rotation.y = yaw
+			area.add_child(step)
+		var forward := (direction * run + Vector3.UP * rise).normalized()
+		var x_axis := Vector3.UP.cross(forward).normalized()
+		var y_axis := forward.cross(x_axis)
+		var ramp := StaticBody3D.new()
+		var middle := start + direction * run * 0.5 + Vector3.UP * (base + rise * 0.5)
+		ramp.transform = Transform3D(Basis(x_axis, y_axis, forward), middle - y_axis * 0.05)
+		var shape := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(width, 0.1, sqrt(run * run + rise * rise))
+		shape.shape = box
+		ramp.add_child(shape)
+		area.add_child(ramp)
+	for solid in layout.solids:
+		var body := _static_box(solid["size"], solid["colour"], solid["centre"])
+		body.rotation.y = solid["yaw"]
+		area.add_child(body)
+	for entry in layout.signs:
+		var mount := Node3D.new()
+		mount.position = entry["position"]
+		mount.rotation.y = entry["yaw"]
+		area.add_child(mount)
+		var panel := Sign.make(entry["text"], entry["glyph_height"], entry["ink"], entry["background"])
+		mount.add_child(panel)
+		if entry.get("board", false):
+			# A plate with depth and a pale edge, fixed to the wall, the lettering on its face.
+			var face: Vector2 = panel.mesh.size
+			var plate := _box(Vector3(face.x + 0.12, face.y + 0.12, 0.03), Color(0.8, 0.78, 0.7))
+			plate.position.z = -0.015
+			mount.add_child(plate)
+			var inner := _box(Vector3(face.x + 0.06, face.y + 0.06, 0.005), entry["background"])
+			inner.position.z = 0.0025
+			mount.add_child(inner)
+			panel.position.z = 0.007
+	for lamp in layout.wall_lamps:
+		_add_wall_lamp(area, lamp["position"], lamp["yaw"], lamp["energy"])
+
+
+## A caged bulkhead lamp on a wall, facing along the yaw, on the area's circuit.
+static func _add_wall_lamp(area: Area, position: Vector3, yaw: float, energy: float) -> void:
+	var mount := Node3D.new()
+	mount.position = position
+	mount.rotation.y = yaw
+	area.add_child(mount)
+	var base := _box(Vector3(0.26, 0.16, 0.05), Color(0.3, 0.3, 0.29))
+	base.position.z = 0.025
+	mount.add_child(base)
+	var glass := _powered_box(area, Vector3(0.2, 0.1, 0.06), Color(1.0, 0.92, 0.75), 2.5)
+	glass.position.z = 0.08
+	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mount.add_child(glass)
+	for bar in 3:
+		var cage := _box(Vector3(0.012, 0.14, 0.012), Color(0.15, 0.15, 0.15))
+		cage.position = Vector3(-0.08 + 0.08 * bar, 0.0, 0.115)
+		mount.add_child(cage)
+	var light := OmniLight3D.new()
+	light.position = Vector3(0.0, 0.0, 0.3)
+	light.light_color = Color(1.0, 0.92, 0.78)
+	light.light_energy = energy
+	light.omni_range = 6.0
+	light.shadow_enabled = true
+	light.distance_fade_enabled = true
+	light.distance_fade_begin = 22.0
+	light.distance_fade_length = 6.0
+	mount.add_child(light)
+	area.lights.append(light)

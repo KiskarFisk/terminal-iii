@@ -536,9 +536,10 @@ static func for_area(plan: BuildingPlan, area: Dictionary, level: int) -> AreaLa
 			layout = generate_control_suite(seed_value, size, exits_wanted)
 		"office_corridors":
 			layout = generate_offices(seed_value, size, exits_wanted)
-		"plant_room", "stair_core":
-			var storeys: int = area["levels"] if area["kind"] == "plant_room" else 1
-			layout = generate_hall(seed_value, size, exits_wanted, storeys * BuildingPlan.STOREY_HEIGHT - 0.6)
+		"stair_core":
+			layout = generate_core(plan, area, level)
+		"plant_room":
+			layout = generate_hall(seed_value, size, exits_wanted, area["levels"] * BuildingPlan.STOREY_HEIGHT - 0.6)
 		_:
 			layout = generate_maze_to_fit(seed_value, size, exits_wanted)
 	return layout
@@ -674,3 +675,200 @@ static func generate_maze_to_fit(seed_value: int, area_size: Vector2i, wanted: A
 		layout.cells = fitted
 	layout._apply_exits(wanted)
 	return layout
+
+
+# ---------------------------------------------------------------------------
+# Stair core (docs/area_design.md section 6)
+# ---------------------------------------------------------------------------
+#
+# A dog-leg stair in an enclosed well, two cells wide and four long, laid out here in a
+# canonical frame and turned into place:
+#
+#   z 0.00 - 1.25   half landing (against a wall of the core), at half a storey
+#   z 1.25 - 5.00   lane A (x 0 - 1.25): rises from the floor at z 5 to the landing
+#                   lane B (x 1.25 - 2.5): rises from the landing to the next floor at z 5
+#   z 5.00          near end: both lanes open onto the lobby
+#
+# The flights of each storey sit directly above those of the storey below, a storey higher,
+# so the stair repeats level after level. Each level of the core is built separately: its
+# floor has a hole over the well (except the lowest), its ceiling is open over the well
+# (except the top), and it holds the flights rising to the next level (except the top).
+# The well is enclosed by walls on its two long sides and divided down the middle, so the
+# hole can be entered only at the near end, where the flights begin and end.
+
+const STAIR_RISERS_PER_FLIGHT := 13
+const STAIR_LANE := 1.25
+const STAIR_RUN := 3.75
+const STAIR_LANDING := 1.25
+const STAIR_WELL := Vector2(2.5, 5.0)
+## Thickness of the floor slab between storeys.
+const SLAB := 0.3
+
+## Cells with no floor (the well, above the lowest level) and no ceiling (below the top).
+var open_below := {}
+var open_above := {}
+## Height of the walls; above the ceiling where the walls rise to meet the floor above.
+var wall_height := -1.0
+var wall_colour := Color(0.74, 0.73, 0.68)
+## Each flight: { "start": Vector3 (centre of the lowest edge, at floor height: its own height is
+## "base"), "direction": Vector3 (horizontal,
+## up the flight), "base": float (height of the start), "rise", "run", "width", "risers" }.
+var flights: Array[Dictionary] = []
+## Solid boxes with collision: { "centre": Vector3, "size": Vector3, "yaw": float, "colour": Color }.
+var solids: Array[Dictionary] = []
+## Signs: { "text", "position" (centre of the face), "yaw" (the face looks along local +Z),
+## "glyph_height", "ink", "background", "board": bool (mounted on a plate) }.
+var signs: Array[Dictionary] = []
+## Wall lamps: { "position" (on the wall face), "yaw" (facing out of the wall), "energy" }.
+var wall_lamps: Array[Dictionary] = []
+
+
+static func generate_core(plan: BuildingPlan, core: Dictionary, level: int) -> AreaLayout:
+	var layout := AreaLayout.new()
+	var size: Vector2i = core["footprint"].size
+	layout._begin(hash([plan.seed_value, core["id"], level]), size)
+	var index: int = level - core["level"]
+	var count: int = core["levels"]
+	var top := index == count - 1
+	layout.ceiling_height = BuildingPlan.STOREY_HEIGHT - SLAB
+	layout.wall_height = layout.ceiling_height if top else BuildingPlan.STOREY_HEIGHT
+	layout.floor_colour = Color(0.45, 0.45, 0.43)
+	layout.floor_tile_size = 1.25
+	layout.wall_colour = Color(0.55, 0.55, 0.53)
+	layout._open_cells(Vector2i(1, 1), size - Vector2i(2, 2))
+	layout.room_cells.append(Rect2i(Vector2i.ONE, size - Vector2i(2, 2)))
+
+	# The stair is placed the same way on every level, from the core alone, clear of every
+	# doorway on every level the core serves.
+	var keep_clear := {}
+	for core_level in range(core["level"], core["level"] + count):
+		var wanted := plan.exits_for(core, core_level)
+		for i in wanted.size():
+			var inside: Vector2i = wanted[i]["cell"] - wanted[i]["side"]
+			keep_clear[inside] = true
+			if i == 0:
+				keep_clear[inside + Vector2i(-wanted[i]["side"].y, wanted[i]["side"].x)] = true
+	var placement := layout._choose_stair_placement(hash([plan.seed_value, core["id"], "stair"]), keep_clear)
+	layout._build_stair(placement, index, count, level, core["designation"])
+
+	var well: Dictionary = placement["cells"]
+	for z in range(3, size.y - 1, HALL_FIXTURE_SPACING):
+		for x in range(3, size.x - 1, HALL_FIXTURE_SPACING):
+			if not well.has(Vector2i(x, z)) and not well.has(Vector2i(x - 1, z - 1)):
+				layout.fixtures.append({"position": layout._metres(Vector2(x, z)), "energy": 0.9})
+	layout._apply_exits(plan.exits_for(core, level))
+	return layout
+
+
+## Canonical frame to the core: rotation by quarter turns, then shifted so the well's corner is
+## at `origin` (metres). Yaw of the matching node rotation is -quarter_turns * 90 degrees.
+static func _stair_rotate(point: Vector2, quarter_turns: int) -> Vector2:
+	match quarter_turns:
+		1:
+			return Vector2(-point.y, point.x)
+		2:
+			return Vector2(-point.x, -point.y)
+		3:
+			return Vector2(point.y, -point.x)
+	return point
+
+
+func _stair_point(placement: Dictionary, canonical: Vector2) -> Vector2:
+	var turns: int = placement["turns"]
+	var low := Vector2(INF, INF)
+	for corner in [Vector2.ZERO, Vector2(STAIR_WELL.x, 0.0), Vector2(0.0, STAIR_WELL.y), STAIR_WELL]:
+		low = low.min(_stair_rotate(corner, turns))
+	return placement["origin"] + _stair_rotate(canonical, turns) - low
+
+
+func _stair_cell(placement: Dictionary, canonical: Vector2) -> Vector2i:
+	var point := _stair_point(placement, canonical)
+	return Vector2i(floori(point.x / cell_size), floori(point.y / cell_size))
+
+
+## Every placement of the well inside the core with its half landing against a wall of the core,
+## its near end opening onto the lobby, and no cell to be kept clear inside it. One is chosen.
+func _choose_stair_placement(seed_value: int, keep_clear: Dictionary) -> Dictionary:
+	var candidates: Array[Dictionary] = []
+	for turns in 4:
+		var footprint := Vector2i(2, 4) if turns % 2 == 0 else Vector2i(4, 2)
+		for z in range(1, size.y - 1 - footprint.y + 1):
+			for x in range(1, size.x - 1 - footprint.x + 1):
+				var placement := {"turns": turns, "origin": Vector2(x, z) * cell_size}
+				var cells := {}
+				for i in 2:
+					for j in 4:
+						cells[_stair_cell(placement, Vector2(0.625 + 1.25 * i, 0.625 + 1.25 * j))] = true
+				var outward := Vector2i(_stair_rotate(Vector2(0, -1), turns).round())
+				var valid := true
+				for i in 2:
+					var landing := _stair_cell(placement, Vector2(0.625 + 1.25 * i, 0.625))
+					var beyond := landing + outward
+					var near := _stair_cell(placement, Vector2(0.625 + 1.25 * i, 5.625))
+					var near_interior := near.x >= 1 and near.y >= 1 and near.x <= size.x - 2 and near.y <= size.y - 2
+					var against_wall := beyond.x == 0 or beyond.y == 0 or beyond.x == size.x - 1 or beyond.y == size.y - 1
+					if not against_wall or not near_interior or keep_clear.has(near):
+						valid = false
+				for cell: Vector2i in cells:
+					if keep_clear.has(cell):
+						valid = false
+				if valid:
+					placement["cells"] = cells
+					candidates.append(placement)
+	var chooser := RandomNumberGenerator.new()
+	chooser.seed = seed_value
+	return candidates[chooser.randi_range(0, candidates.size() - 1)]
+
+
+func _build_stair(placement: Dictionary, index: int, count: int, level: int, designation: String) -> void:
+	var well: Dictionary = placement["cells"]
+	var top := index == count - 1
+	if index > 0:
+		open_below = well.duplicate()
+	if not top:
+		open_above = well.duplicate()
+	var yaw: float = -placement["turns"] * PI / 2.0
+	var at := func(canonical: Vector2, height: float) -> Vector3:
+		var point := _stair_point(placement, canonical)
+		return Vector3(point.x, height, point.y)
+	var along := func(canonical: Vector2) -> Vector3:
+		var direction := _stair_rotate(canonical, placement["turns"])
+		return Vector3(direction.x, 0.0, direction.y)
+	var half := BuildingPlan.STOREY_HEIGHT * 0.5
+	var concrete := Color(0.5, 0.5, 0.48)
+	var height := wall_height
+
+	if not top:
+		flights.append({"start": at.call(Vector2(0.625, STAIR_WELL.y), 0.0), "direction": along.call(Vector2(0, -1)),
+			"base": 0.0, "rise": half, "run": STAIR_RUN, "width": STAIR_LANE, "risers": STAIR_RISERS_PER_FLIGHT})
+		flights.append({"start": at.call(Vector2(1.875, STAIR_LANDING), 0.0), "direction": along.call(Vector2(0, 1)),
+			"base": half, "rise": half, "run": STAIR_RUN, "width": STAIR_LANE, "risers": STAIR_RISERS_PER_FLIGHT})
+		solids.append({"centre": at.call(Vector2(1.25, STAIR_LANDING * 0.5), half - 0.125),
+			"size": Vector3(STAIR_WELL.x, 0.25, STAIR_LANDING), "yaw": yaw, "colour": concrete})
+	# Walls on the well's long sides and down its middle, so the hole is entered only at the near end.
+	for x in [0.0, STAIR_WELL.x]:
+		solids.append({"centre": at.call(Vector2(x, STAIR_WELL.y * 0.5), height * 0.5),
+			"size": Vector3(0.1, height, STAIR_WELL.y), "yaw": yaw, "colour": wall_colour})
+	solids.append({"centre": at.call(Vector2(STAIR_LANE, STAIR_LANDING + STAIR_RUN * 0.5), height * 0.5),
+		"size": Vector3(0.1, height, STAIR_RUN), "yaw": yaw, "colour": wall_colour})
+	if top:
+		# At the top the flight below ends in lane B; lane A is a drop, so it is railed off.
+		solids.append({"centre": at.call(Vector2(0.625, STAIR_WELL.y - 0.05), 0.55),
+			"size": Vector3(STAIR_LANE, 1.1, 0.1), "yaw": yaw, "colour": Color(0.75, 0.6, 0.1)})
+	# Lamps: over the half landing, and on the outer wall halfway up each flight.
+	if not top:
+		wall_lamps.append({"position": at.call(Vector2(STAIR_LANE, 0.0), half + 2.0), "yaw": yaw, "energy": 0.7})
+		wall_lamps.append({"position": at.call(Vector2(0.05, STAIR_LANDING + STAIR_RUN * 0.5), half * 0.5 + 1.9),
+			"yaw": yaw + PI / 2.0, "energy": 0.5})
+		wall_lamps.append({"position": at.call(Vector2(STAIR_WELL.x - 0.05, STAIR_LANDING + STAIR_RUN * 0.5), half * 1.5 + 1.9),
+			"yaw": yaw - PI / 2.0, "energy": 0.5})
+
+	# The level sign, on a board at eye height on the outside of the well, on whichever long
+	# side faces the lobby, beside the foot of the stair.
+	for side in [[-0.625, -0.06, -PI / 2.0], [STAIR_WELL.x + 0.625, STAIR_WELL.x + 0.06, PI / 2.0]]:
+		var beside := _stair_cell(placement, Vector2(side[0], STAIR_WELL.y - 0.625))
+		var interior := beside.x >= 1 and beside.y >= 1 and beside.x <= size.x - 2 and beside.y <= size.y - 2
+		if interior and not well.has(beside):
+			signs.append({"text": "LEVEL %d\n%s" % [level, designation], "position": at.call(Vector2(side[1], STAIR_WELL.y - 0.9), 1.65),
+				"yaw": yaw + side[2], "glyph_height": 0.16, "ink": Color(0.92, 0.8, 0.2), "background": Color(0.1, 0.1, 0.1), "board": true})
+			break

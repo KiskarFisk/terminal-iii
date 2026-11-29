@@ -5,7 +5,8 @@ extends Node
 ## --breaker stands at the breaker box and presses E.
 ## --noclip opens the development console, enters NOCLIP ON and rises above the ceiling.
 ## --doorway stands before the control room's first unlocked doorway and opens the door
-## (with --closed, leaves it shut).
+## (with --closed, leaves it shut). --stairs stands at the foot of the first core's stair looking
+## up; --stair-sign stands back to read its level sign.
 
 const SETTLE_FRAMES := 90
 
@@ -46,6 +47,24 @@ func _ready() -> void:
 			if not OS.get_cmdline_user_args().has("--closed"):
 				door.use()
 			break
+	if OS.get_cmdline_user_args().has("--stairs") or OS.get_cmdline_user_args().has("--stair-sign"):
+		# At the foot of the first core's stair, looking up the first flight (or back at its sign).
+		var core: Dictionary = main.plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "stair_core")[0]
+		var flight: Dictionary = AreaLayout.for_area(main.plan, core, core["level"]).flights[0]
+		var direction: Vector3 = flight["direction"]
+		var start: Vector3 = main.building.area_origin(core, core["level"]) + flight["start"]
+		if OS.get_cmdline_user_args().has("--stairs"):
+			main.player.global_position = start - direction * 1.5
+			main.player.rotation.y = atan2(-direction.x, -direction.z)
+			main.player.camera.rotation.x = 0.25
+		else:
+			var sign: Dictionary = AreaLayout.for_area(main.plan, core, core["level"]).signs[0]
+			var facing := Vector3(sin(sign["yaw"]), 0.0, cos(sign["yaw"]))
+			var board: Vector3 = main.building.area_origin(core, core["level"]) + sign["position"]
+			main.player.global_position = Vector3(board.x, 0.0, board.z) + facing * 2.2 + direction * 0.8
+			main.player.rotation.y = atan2(facing.x, facing.z) - 0.3
+			main.player.camera.rotation.x = 0.0
+		main.building.update_now()
 	if OS.get_cmdline_user_args().has("--unpowered"):
 		main.area.set_powered(false)
 	if OS.get_cmdline_user_args().has("--breaker"):
