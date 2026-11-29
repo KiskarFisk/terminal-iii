@@ -86,7 +86,7 @@ The loop centres on handling data, in the manner of TERMINAL.
 
 | Source | Description |
 |---|---|
-| Work orders | The building issues work orders at the base terminal as though an operator were present, such as moving a data set to a given terminal or transmitting it. Nobody sent the player; the player answers the queue because they are there |
+| Work orders | The building issues work orders at the base terminal as though an operator were present. The first is waiting when play begins and another arrives every 40 minutes of play; unanswered orders pile up, each showing its time of arrival, so the player can see how far behind they are. Most ask for a run of consecutive parts of one series, 200 KB to 4 MB in all, to be transmitted out of the building, many of them first run through one to three programs at application terminals, in a stated order (`TRANSMIT SERIES HOSP350.DISCHRG.Y1945.A26496, PARTS WEEK08 TO WEEK11, SORTED, THEN VERIFIED`). An order is complete when every one of its files has gone out with exactly the processing it asks for, in that order. Completing one yields nothing, but the count of completed orders is kept and `STATUS` shows it at any terminal. `ORDERS` at the base terminal lists those outstanding. Nobody sent the player; the player answers the queue because they are there |
 | Retrieval requests | Requests arrive from outside for particular records. The player finds them, prepares them and sends them out. The requester is never identified |
 | Access files | Every locked door carries a plate above its doorway, on both faces, with its serial number, beside a lamp that is red while it is locked and green once released. Its access file lies on some storage terminal, encrypted, its name partly scrambled but carrying the serial (`K7QX2RTM.S85858.ENC`), so `LOCATE *85858*` finds it. The player copies it to a duplication station, decrypts it there with `DECRYPT` (slow: 250 bytes per second, a few minutes for a key), copies the key (`.KEY`) to the base terminal and runs it with `RELEASE`, which opens the door. The file can then be safely deleted |
 | Release files | The same, for generating units (§2.3): every unit's control cabinet carries a plate with its number and serial, and each stopped unit's release file, found, decrypted and run the same way, releases that unit for service |
@@ -327,6 +327,7 @@ Some areas give directions. Which areas, and to what, is chosen per seed.
 | Kind | Description | Usual destinations |
 |---|---|---|
 | Wall signage | Signs on walls with a destination name and an arrow | Certain places, such as terminals, areas, stairwells and lifts |
+| Room signs | A plate at eye height beside every doorway, on both sides, naming the room it opens into; on the left as one faces the doorway (the breaker box is on the right) | Every doorway |
 | Floor strips | Coloured strips along the floor, followed around corners to a destination; one colour per destination | Mostly terminals and other areas |
 
 Directions are always correct. They are computed from the generated data. A route is found on the cell grid (breadth-first search) from the sign or the start of the strip to the destination, across connections where needed. A sign points along the first step of that route; a strip is laid along the whole route within its area. Where two strips share a corridor they run side by side.
@@ -344,7 +345,7 @@ There are very many terminals in the building. Certain storage areas hold banks 
 | Kind | Function |
 |---|---|
 | Special | One of a kind, each with its own function (below) |
-| Application | Runs an application that files are processed through, such as converting, decrypting or verifying (the set is open, §7). Some files need several applications on several terminals in turn |
+| Application | Runs one program that files are processed through, in place, at the program's rate; the processing is recorded against the file (shown by `DIR` as a code) and travels with it through copies, moves and transmission. Two offices of each office corridor area hold one, against the back wall; which program each runs is seeded, every program running somewhere. `APPLICATIONS` at the base and index terminals lists them. The programs: `CONVERT` (recodes from the source character set to the outgoing standard, about 40 KB/s, code C), `SORT` (into key order, about 20 KB/s, S), `VERIFY` (checks and stamps every record, about 60 KB/s, V), `REDACT` (strikes restricted fields before release, about 15 KB/s, R). A program does not run twice on a file |
 | Storage | Holds part of the archive's data (§2.2.1). Found in banks in storage areas |
 
 Special terminals:
@@ -354,7 +355,7 @@ Special terminals:
 | Base | The first terminal in the game. Shows work orders and retrieval requests (§2.2). Helps find where data is. Runs the access application that opens locked areas from their access files (§2.4), and the release files that release generating units for service (§2.3). Can shorten lockdown timers (§2.4) |
 | Power | Shows power draw and manages power generation (§2.3) |
 | Environmental | In the climate plant. Shows gas detector readings, controls air handling, and purges gas from an area (§2.4) |
-| Transmission | One in each of the two transmission rooms. The only place data is sent out of the building, over outgoing lines of different rates (`docs/area_design.md` §10) |
+| Transmission | One in each of the two transmission rooms. The only place data is sent out of the building, over outgoing lines of different rates (`docs/area_design.md` §10). `TRANSMIT` sends a file held on the terminal out at 960 bytes per second, needing power only in its own room |
 | Index | In the index room, near the control room. Queries the archive's index directly, in more detail than the base terminal (`docs/area_design.md` §11) |
 | Others | Open (§7) |
 
@@ -479,12 +480,12 @@ terminal-iii/
 | # | Item |
 |---|---|
 | 1 | Goal: whether an ending is added later |
-| 2 | Work: form and frequency of work orders and requests; what completing them yields in the world |
+| 2 | Work: decided (§2.2): work orders, their arrival, form, completion and count. Still open: retrieval requests from outside |
 | 3 | Elements shared with TERMINAL and TERMINAL II, beyond terminal interaction |
 | 4 | Setting: the archive holds everything, under one defunct agency (§2.2.1, decided). Still open: where data sent out goes; the full list of file kinds and their naming schemes |
 | 5 | Whether the player can enter a seed; cell size; room size limits |
 | 6 | Size of the building; number of areas and levels. The building is to be very large |
-| 7 | Terminals: remaining special terminals; set of applications; how much the base terminal reveals about locations |
+| 7 | Terminals: remaining special terminals; the set of applications is decided (§4.2), more may be added; how much the base terminal reveals about locations |
 | 8 | Designation scheme: decided (§4.1). Still open: terminal placement rules; number of terminals |
 | 10 | Visual style, lighting, sound |
 | 11 | Hazards: lockdown durations; time to death in gas; further hazards |

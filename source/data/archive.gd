@@ -29,6 +29,18 @@ const KEY_SIZE := Vector2i(24 * KB, 96 * KB)
 const TERMINAL_PREFIX := {"control_room": "BASE", "plant_room": "POWER", "climate_plant": "ENVIRON",
 	"transmission_room": "TRANS", "index_room": "INDEX", "media_vault": "MEDIA", "media_handling": "DUPL"}
 const LOCATE_LIMIT := 20
+## The programs of the application terminals (design specification section 4.2): the code each
+## records against a file it has processed, its rate in bytes per second, and the word for it.
+const PROGRAMS := {"CONVERT": {"code": "C", "rate": 40 * KB, "word": "CONVERTED"},
+	"SORT": {"code": "S", "rate": 20 * KB, "word": "SORTED"},
+	"VERIFY": {"code": "V", "rate": 60 * KB, "word": "VERIFIED"},
+	"REDACT": {"code": "R", "rate": 15 * KB, "word": "REDACTED"}}
+## The outgoing line at a transmission terminal: 9 600 bit/s, 960 bytes/s.
+const OUTGOING_RATE := 960
+## Work orders (section 2.2): one arrives every 40 minutes of play; each asks for a series of a
+## size the outgoing line can carry in an hour or two, sometimes processed first.
+const ORDER_INTERVAL := 2400.0
+const ORDER_SIZE := Vector2i(200 * KB, 4 * MB)
 
 signal transfer_ended(transfer: Dictionary)
 ## A lock was released at the base terminal: {"kind": "door", "doorway": index} or {"kind": "unit", "number"}.
@@ -64,6 +76,17 @@ var _planted := {}
 var packs := {}
 ## The player's inventory (an object with add(item) -> bool, remove(item) and items), set by main.
 var inventory: Object
+## Application terminals: identifier -> program; area id -> its terminals' identifiers in order.
+var programs := {}
+var application_terminals := {}
+## Seconds of play, the clock of work orders.
+var play_time := 0.0
+## Work orders: {"number", "arrived", "series", "files", "steps", "done"}.
+var orders: Array[Dictionary] = []
+var completed_orders := 0
+var _next_order := 0.0
+## File name -> the processing (steps) of each copy of it transmitted out of the building.
+var transmitted := {}
 
 
 func _init(building_plan: BuildingPlan, power_system: PowerSystem) -> void:
@@ -86,6 +109,10 @@ func _init(building_plan: BuildingPlan, power_system: PowerSystem) -> void:
 		_serving[area["id"]] = nearest["id"]
 	_add_locks()
 	_add_packs()
+	_add_application_terminals()
+	# The first work order is waiting when the game begins; the rest arrive every ORDER_INTERVAL.
+	_new_order()
+	_next_order = ORDER_INTERVAL
 
 
 func _add_locks() -> void:
@@ -142,7 +169,7 @@ func used(identifier: String) -> int:
 	for size in _files(identifier)["sizes"]:
 		sum += size
 	for transfer in transfers:
-		if transfer["to"] == identifier:
+		if transfer["to"] == identifier and not transfer.get("in_place", false):
 			sum += transfer["size"]
 	return sum
 
@@ -152,14 +179,37 @@ func size_of(identifier: String, file: String) -> int:
 	return _files(identifier)["sizes"][index] if index >= 0 else -1
 
 
+## The processing a file has been through, as program codes in order ("SV": sorted, then verified).
+func steps_of(identifier: String, file: String) -> String:
+	var index := names(identifier).find(file)
+	return _files(identifier)["steps"][index] if index >= 0 else ""
+
+
+func _add_file(identifier: String, file: String, size: int, steps: String) -> void:
+	var files := _files(identifier)
+	files["names"].append(file)
+	files["sizes"].append(size)
+	files["steps"].append(steps)
+
+
+func _remove_file(identifier: String, file: String) -> void:
+	var files := _files(identifier)
+	var index: int = files["names"].find(file)
+	files["names"].remove_at(index)
+	files["sizes"].remove_at(index)
+	files["steps"].remove_at(index)
+
+
 func _files(identifier: String) -> Dictionary:
 	if not _contents.has(identifier):
 		var entry: Dictionary = terminals[identifier]
 		var fill := Vector2.ZERO if entry.get("pack", false) else (STORAGE_FILL if entry["storage"] else OTHER_FILL)
 		_contents[identifier] = ArchiveNames.fill(hash([plan.seed_value, identifier]), entry["capacity"], fill, entry["serial"])
+		var steps := PackedStringArray()
+		steps.resize(_contents[identifier]["names"].size())
+		_contents[identifier]["steps"] = steps
 		for planted: Array in _planted.get(identifier, []):
-			_contents[identifier]["names"].append(planted[0])
-			_contents[identifier]["sizes"].append(planted[1])
+			_add_file(identifier, planted[0], planted[1], "")
 	return _contents[identifier]
 
 
@@ -222,7 +272,7 @@ func start_transfer(file: String, from: String, to: String, move: bool) -> Strin
 		return "FILE ALREADY EXISTS ON %s: %s." % [to, file]
 	if used(to) + size > terminals[to]["capacity"]:
 		return "INSUFFICIENT SPACE ON %s: %s NEEDED, %s FREE." % [to, format_size(size), format_size(terminals[to]["capacity"] - used(to))]
-	_begin({"file": file, "size": size, "from": from, "to": to, "move": move, "local": local,
+	_begin({"file": file, "size": size, "from": from, "to": to, "move": move, "local": local, "steps": steps_of(from, file),
 		"rate": DISK_RATE if local else NETWORK_RATE, "host": host(from) if local else ""})
 	return ""
 
@@ -323,13 +373,16 @@ func delete(identifier: String, file: String, local := false) -> String:
 		return "FILE NOT FOUND ON %s: %s." % [identifier, file]
 	if transfers.any(func(t: Dictionary) -> bool: return t["file"] == file and t["from"] == identifier):
 		return "FILE IN USE: %s." % file
-	_files(identifier)["names"].remove_at(index)
-	_files(identifier)["sizes"].remove_at(index)
+	_remove_file(identifier, file)
 	return ""
 
 
 func _process(delta: float) -> void:
 	_search(SEARCH_BUDGET_MSEC)
+	play_time += delta
+	while play_time >= _next_order:
+		_new_order()
+		_next_order += ORDER_INTERVAL
 	for transfer in transfers.duplicate():
 		if not _connected(transfer):
 			transfers.erase(transfer)
@@ -340,12 +393,16 @@ func _process(delta: float) -> void:
 		if transfer["done"] < transfer["size"]:
 			continue
 		transfers.erase(transfer)
-		_files(transfer["to"])["names"].append(transfer.get("output", transfer["file"]))
-		_files(transfer["to"])["sizes"].append(transfer["size"])
-		if transfer["move"]:
-			var index := names(transfer["from"]).find(transfer["file"])
-			_files(transfer["from"])["names"].remove_at(index)
-			_files(transfer["from"])["sizes"].remove_at(index)
+		if transfer.has("process"):
+			var index := names(transfer["to"]).find(transfer["file"])
+			_files(transfer["to"])["steps"][index] += transfer["process"]
+		elif transfer.get("transmit", false):
+			transmitted.get_or_add(transfer["file"], []).append(steps_of(transfer["from"], transfer["file"]))
+			_check_orders()
+		else:
+			_add_file(transfer["to"], transfer.get("output", transfer["file"]), transfer["size"], "" if transfer.has("output") else transfer["steps"])
+			if transfer["move"]:
+				_remove_file(transfer["from"], transfer["file"])
 		transfer_ended.emit(transfer)
 
 
@@ -392,6 +449,22 @@ func attach_terminal(terminal: Node, identifier: String) -> void:
 	if prefix == "BASE":
 		interpreter.register("RELEASE", func(a: Array[String]) -> String: return release(a[0].to_upper(), identifier) if a.size() == 1 else "SYNTAX: RELEASE FILE",
 			"RELEASE FILE", "RUN A DECRYPTED KEY HELD ON THIS TERMINAL, RELEASING THE LOCK WITH ITS SERIAL")
+	if prefix == "APPL":
+		var program: String = programs[identifier]
+		terminal.reassign(identifier, ["APPLICATION TERMINAL " + identifier, "PROGRAM " + program, "", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""])
+		interpreter.register(program, func(a: Array[String]) -> String: return _program_command(a, identifier), program + " FILE",
+			"RUN A FILE HELD ON THIS TERMINAL THROUGH %s; IT IS MARKED %s" % [program, PROGRAMS[program]["word"]])
+	if prefix == "TRANS":
+		interpreter.register("TRANSMIT", func(a: Array[String]) -> String: return _transmit_command(a, identifier), "TRANSMIT FILE",
+			"SEND A FILE HELD ON THIS TERMINAL OUT OF THE BUILDING, AT 960 BYTES PER SECOND")
+	if prefix == "BASE":
+		interpreter.register("ORDERS", func(_a: Array[String]) -> String: return _orders_command(say), "ORDERS", "LIST OUTSTANDING WORK ORDERS")
+	else:
+		interpreter.register("ORDERS", func(_a: Array[String]) -> String: return "WORK ORDERS ARE ISSUED AT THE BASE TERMINAL.", "ORDERS", "LIST OUTSTANDING WORK ORDERS")
+	if prefix in ["BASE", "INDEX"]:
+		interpreter.register("APPLICATIONS", func(_a: Array[String]) -> String: return _applications_command(say), "APPLICATIONS",
+			"LIST THE APPLICATION TERMINALS, THEIR PROGRAMS AND WHERE THEY ARE")
+	interpreter.register("STATUS", func(_a: Array[String]) -> String: return _status_command(say, interpreter), "STATUS", "REPORT TERMINAL STATUS")
 
 
 ## Without a pattern, lists the terminal's series (a file's series is its name without the last
@@ -433,7 +506,7 @@ func _dir(say: Callable, here: String, arguments: Array[String]) -> String:
 	say.call("FILES ON %s" % target)
 	for i in listed.size():
 		if listed[i].match(pattern) if wildcard else series_of(listed[i]) == pattern:
-			say.call("%-44s %8s" % [listed[i], format_size(sizes[i])])
+			say.call("%-44s %8s %s" % [listed[i], format_size(sizes[i]), _files(target)["steps"][i]])
 			count += 1
 	if count == 0:
 		return "NO SERIES OR FILES MATCH %s ON %s." % [pattern, target]
@@ -469,7 +542,11 @@ func _transfers_command(say: Callable) -> String:
 	if transfers.is_empty():
 		return "NO TRANSFERS IN PROGRESS."
 	for transfer in transfers:
-		if transfer.get("decrypt", false):
+		if transfer.has("process"):
+			say.call("%d JOB %s ON %s, MARKING %s" % [transfer["number"], transfer["file"], transfer["from"], transfer["process"]])
+		elif transfer.get("transmit", false):
+			say.call("%d TRANSMIT %s FROM %s" % [transfer["number"], transfer["file"], transfer["from"]])
+		elif transfer.get("decrypt", false):
 			say.call("%d DECRYPT %s ON %s" % [transfer["number"], transfer["file"], transfer["from"]])
 		else:
 			say.call("%d %s %s %s TO %s" % [transfer["number"], "MOVE" if transfer["move"] else "COPY", transfer["file"], transfer["from"], transfer["to"]])
@@ -528,3 +605,179 @@ func _decrypt_command(arguments: Array[String], here: String) -> String:
 		return error
 	var transfer: Dictionary = transfers.back()
 	return "DECRYPTION %d STARTED: %s, ESTIMATED %s." % [transfer["number"], format_size(transfer["size"]), format_duration(transfer["size"] / float(DECRYPT_RATE))]
+
+
+# --- Application terminals, transmission and work orders -------------------------------------
+
+## Every office corridor area's application terminals, numbered across the building; their programs
+## dealt out in a seeded order, so that each program runs somewhere where there are terminals enough.
+func _add_application_terminals() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([plan.seed_value, "applications"])
+	var identifiers: Array[String] = []
+	for area in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "office_corridors"):
+		application_terminals[area["id"]] = []
+		for prop in AreaLayout.for_area(plan, area, area["level"]).props:
+			if prop.get("designation") == "APPLICATION TERMINAL":
+				var identifier := "APPL%d" % (identifiers.size() + 1)
+				identifiers.append(identifier)
+				application_terminals[area["id"]].append(identifier)
+				terminals[identifier] = {"area": area["id"], "capacity": OTHER_CAPACITY, "storage": false, "serial": 1200 + identifiers.size()}
+	var shuffled := identifiers.duplicate()
+	for i in range(shuffled.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var swap: String = shuffled[i]
+		shuffled[i] = shuffled[j]
+		shuffled[j] = swap
+	var names_of_programs := PROGRAMS.keys()
+	for i in shuffled.size():
+		programs[shuffled[i]] = names_of_programs[i % names_of_programs.size()]
+
+
+## Runs a file held on an application terminal through its program, in place, at its rate.
+func start_processing(file: String, here: String) -> String:
+	var program: Dictionary = PROGRAMS[programs[here]]
+	if size_of(here, file) < 0:
+		return "FILE NOT FOUND ON %s: %s. COPY IT HERE FIRST." % [here, file]
+	if transfers.any(func(t: Dictionary) -> bool: return t["file"] == file and (t["from"] == here or t["to"] == here)):
+		return "FILE IN USE: %s." % file
+	if steps_of(here, file).contains(program["code"]):
+		return "ALREADY %s: %s." % [program["word"], file]
+	_begin({"file": file, "size": size_of(here, file), "from": here, "to": here, "move": false, "local": true,
+		"rate": program["rate"], "host": here, "process": program["code"], "in_place": true})
+	return ""
+
+
+## Sends a file held on a transmission terminal out of the building over its outgoing line.
+func start_transmission(file: String, here: String) -> String:
+	if size_of(here, file) < 0:
+		return "FILE NOT FOUND ON %s: %s. COPY IT HERE FIRST." % [here, file]
+	if transfers.any(func(t: Dictionary) -> bool: return t["file"] == file and (t["from"] == here or t["to"] == here)):
+		return "FILE IN USE: %s." % file
+	_begin({"file": file, "size": size_of(here, file), "from": here, "to": here, "move": false, "local": true,
+		"rate": OUTGOING_RATE, "host": here, "transmit": true, "in_place": true})
+	return ""
+
+
+## A new work order: a run of consecutive parts of a series on some storage terminal, of a size the
+## outgoing line can carry, to be transmitted after none to three programs, in a given order.
+func _new_order() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([plan.seed_value, "order", orders.size()])
+	var storage := terminals.keys().filter(func(id: String) -> bool: return terminals[id]["storage"])
+	var chosen := ""
+	var files: Array[String] = []
+	# ponytail: gives up after 200 tries and the order is lost; never seen, as almost any series has a run.
+	for attempt in 200:
+		var identifier: String = storage[rng.randi_range(0, storage.size() - 1)]
+		var held := names(identifier)
+		var start := rng.randi_range(0, held.size() - 1)
+		var series := series_of(held[start])
+		var run: Array[String] = []
+		var total := 0
+		for i in range(start, held.size()):
+			if series_of(held[i]) != series or total + size_of(identifier, held[i]) > ORDER_SIZE.y:
+				break
+			run.append(held[i])
+			total += size_of(identifier, held[i])
+			if total >= ORDER_SIZE.x and rng.randf() < 0.3:
+				break
+		if total >= ORDER_SIZE.x:
+			chosen = series
+			files = run
+			break
+	if chosen == "":
+		return
+	var codes := ["C", "S", "V", "R"]
+	var roll := rng.randf()
+	var count := 0 if roll < 0.3 else (1 if roll < 0.65 else (2 if roll < 0.9 else 3))
+	var steps := ""
+	for i in count:
+		steps += codes.pop_at(rng.randi_range(0, codes.size() - 1))
+	orders.append({"number": orders.size() + 1, "arrived": _next_order, "series": chosen, "files": files, "steps": steps, "done": false})
+
+
+## An order is complete when every file of its series has been transmitted with exactly the
+## processing it asks for, in its order.
+func _check_orders() -> void:
+	for order in orders:
+		if order["done"]:
+			continue
+		if order["files"].all(func(file: String) -> bool: return transmitted.get(file, []).has(order["steps"])):
+			order["done"] = true
+			completed_orders += 1
+			for identifier: String in _interpreters.keys():
+				if is_instance_valid(_interpreters[identifier].console):
+					_interpreters[identifier].say("WORK ORDER %04d COMPLETE." % order["number"])
+
+
+func _program_command(arguments: Array[String], here: String) -> String:
+	if arguments.size() != 1:
+		return "SYNTAX: %s FILE" % programs[here]
+	var error := start_processing(arguments[0].to_upper(), here)
+	if error != "":
+		return error
+	var transfer: Dictionary = transfers.back()
+	return "JOB %d STARTED: %s, ESTIMATED %s." % [transfer["number"], format_size(transfer["size"]), format_duration(transfer["size"] / float(transfer["rate"]))]
+
+
+func _transmit_command(arguments: Array[String], here: String) -> String:
+	if arguments.size() != 1:
+		return "SYNTAX: TRANSMIT FILE"
+	var error := start_transmission(arguments[0].to_upper(), here)
+	if error != "":
+		return error
+	var transfer: Dictionary = transfers.back()
+	return "TRANSMISSION %d STARTED: %s, ESTIMATED %s." % [transfer["number"], format_size(transfer["size"]), format_duration(transfer["size"] / float(OUTGOING_RATE))]
+
+
+## The outstanding orders, oldest first, each with its time of arrival, what it asks for and how many
+## of its files have gone out as asked.
+func _orders_command(say: Callable) -> String:
+	var outstanding := orders.filter(func(o: Dictionary) -> bool: return not o["done"])
+	if outstanding.is_empty():
+		return "NO WORK ORDERS OUTSTANDING."
+	for order: Dictionary in outstanding:
+		var sent: int = order["files"].filter(func(file: String) -> bool: return transmitted.get(file, []).has(order["steps"])).size()
+		var size := 0
+		for file: String in order["files"]:
+			size += _order_file_size(file)
+		say.call("ORDER %04d  ARRIVED %s" % [order["number"], format_duration(order["arrived"])])
+		say.call("  TRANSMIT SERIES " + order["series"])
+		say.call("  PARTS %s TO %s" % [order["files"].front().get_slice(".", order["files"].front().get_slice_count(".") - 1), order["files"].back().get_slice(".", order["files"].back().get_slice_count(".") - 1)])
+		say.call("  " + (_steps_words(order["steps"]) if order["steps"] != "" else "AS HELD"))
+		say.call("  %d OF %d FILES SENT, %s IN ALL" % [sent, order["files"].size(), format_size(size)])
+	say.call("%d OUTSTANDING. TIME NOW %s." % [outstanding.size(), format_duration(play_time)])
+	return ""
+
+
+func _order_file_size(file: String) -> int:
+	for identifier: String in _contents:
+		var size := size_of(identifier, file)
+		if size >= 0:
+			return size
+	return 0
+
+
+## "SORTED, THEN VERIFIED" from "SV".
+func _steps_words(steps: String) -> String:
+	var words: Array[String] = []
+	for code in steps:
+		for program: String in PROGRAMS:
+			if PROGRAMS[program]["code"] == code:
+				words.append(PROGRAMS[program]["word"])
+	return ", THEN ".join(words)
+
+
+func _status_command(say: Callable, interpreter: RefCounted) -> String:
+	say.call("TERMINAL           " + interpreter.console.designation)
+	say.call("TIME ONLINE        " + format_duration(interpreter.console.elapsed_seconds))
+	say.call("ORDERS COMPLETED   %d" % completed_orders)
+	say.call("ORDERS OUTSTANDING %d" % orders.filter(func(o: Dictionary) -> bool: return not o["done"]).size())
+	return ""
+
+
+func _applications_command(say: Callable) -> String:
+	for identifier: String in programs:
+		say.call("%-6s %-8s %s" % [identifier, programs[identifier], plan.areas[terminals[identifier]["area"]]["designation"]])
+	return ""

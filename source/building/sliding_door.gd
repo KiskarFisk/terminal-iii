@@ -22,6 +22,9 @@ const WALL_FACE := 1.25
 var locked := false
 ## The serial of the lock on this door, on a plate above it (0 for a door never locked).
 var serial := 0
+## The rooms the door opens into: [seen from the -Z side, i.e. the room on the +Z side; seen from
+## the +Z side]. Each is named on a sign beside the doorway, on the left as one faces it.
+var room_names := []
 var player: Node3D
 
 var _panel := StaticBody3D.new()
@@ -49,6 +52,13 @@ func _ready() -> void:
 	_panel.set_meta("door", self)
 	add_child(_panel)
 
+	for i in room_names.size():
+		var face := -1.0 if i == 0 else 1.0
+		var sign := Sign.make(str(room_names[i]), 0.055, Color(0.08, 0.08, 0.08), Color(0.86, 0.85, 0.8))
+		# Left of the doorway as one faces it from this side (the breaker box is on the right).
+		sign.position = Vector3(-face * 1.05, 1.6, face * (WALL_FACE + 0.035))
+		sign.rotation.y = 0.0 if face > 0.0 else PI
+		add_child(sign)
 	if serial > 0:
 		# Above the doorway on the wall face either side: a lamp, red while locked and green once released, and a
 		# plate with the lock's serial. ponytail: the lamp is on no area's circuit yet.

@@ -643,6 +643,7 @@ static func generate_offices(seed_value: int, area_size: Vector2i, wanted: Array
 	layout.floor_tile_size = 0.5
 	layout._carve_offices()
 	layout._apply_exits(wanted)
+	layout._place_application_terminals()
 	return layout
 
 
@@ -676,9 +677,36 @@ func _carve_offices() -> void:
 			var opening: Vector2i = to_cell.call(along + 1, opening_row)
 			_open_cells(opening, opening)
 			room_cells.append(Rect2i(Vector2i(mini(from.x, to.x), mini(from.y, to.y)), (from - to).abs() + Vector2i.ONE))
+			var back: int = first if opening_row > last else last
+			var toward := 1 if opening_row > last else -1
+			_offices.append({"cell": to_cell.call(along + 1, back), "facing": Vector2(to_cell.call(0, toward)) if across_x else Vector2(toward, 0)})
 			var centre := (Vector2(from) + Vector2(to) + Vector2.ONE) * 0.5
 			fixtures.append({"position": _metres(centre), "energy": 0.7})
 			along += 4
+
+
+## Application terminals (design specification section 4.2): two offices of each office corridor
+## hold one, against the office's back wall facing its opening, clear of the doorways. Which program
+## each runs is the archive's to say.
+const APPLICATION_TERMINALS := 2
+
+## Each office: {"cell": its middle cell against the back wall, "facing": towards the corridor}.
+var _offices: Array[Dictionary] = []
+
+
+func _place_application_terminals() -> void:
+	var clear := _exit_clearance()
+	var candidates := _offices.filter(func(o: Dictionary) -> bool: return not clear.has(o["cell"]))
+	for i in range(candidates.size() - 1, 0, -1):
+		var j := _rng.randi_range(0, i)
+		var swap: Dictionary = candidates[i]
+		candidates[i] = candidates[j]
+		candidates[j] = swap
+	for office: Dictionary in candidates.slice(0, APPLICATION_TERMINALS):
+		var facing: Vector2 = office["facing"]
+		var at := (Vector2(office["cell"]) + Vector2(0.5, 0.5) - facing * 0.5) * cell_size + facing * 0.45
+		props.append({"kind": "terminal", "designation": "APPLICATION TERMINAL", "position": Vector3(at.x, 0.0, at.y),
+			"yaw": atan2(facing.x, facing.y), "lines": ["APPLICATION TERMINAL", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""]})
 
 
 # ---------------------------------------------------------------------------

@@ -126,9 +126,12 @@ func _build(area: Dictionary, level: int) -> void:
 	add_child(node)
 	var id: int = area["id"]
 	node.breaker_operated.connect(func() -> void: _operate_breaker(id, node))
+	var applications: Array = archive.application_terminals.get(id, []).duplicate()
 	for terminal in node.terminals:
 		if Archive.TERMINAL_PREFIX.has(area["kind"]):
 			archive.attach_terminal(terminal, Archive.identifier_for(area))
+		elif terminal.designation == "APPLICATION TERMINAL" and not applications.is_empty():
+			archive.attach_terminal(terminal, applications.pop_front())
 		if terminal.designation == "POWER TERMINAL":
 			power.attach_terminal(terminal)
 	if node.storage_pool != null:
@@ -196,6 +199,7 @@ func _make_door(doorway: Dictionary) -> SlidingDoor:
 	var door := SlidingDoor.new()
 	door.locked = doorway["locked"]
 	door.serial = archive.door_serials.get(plan.doorways.find(doorway), 0)
+	door.room_names = [plan.areas[doorway["b"]]["designation"], plan.areas[doorway["a"]]["designation"]]
 	door.player = player
 	# On the shared boundary between the two areas' wall cells, turned to face through the doorway.
 	var boundary := Vector2(cell) + Vector2(0.5, 0.5) + Vector2(side) * 0.5

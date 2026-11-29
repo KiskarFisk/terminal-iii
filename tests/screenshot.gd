@@ -18,6 +18,7 @@ extends Node
 ## first lift as its doors open; --lift-car stands in its car. --storage-terminal powers the
 ## storage set, presses E at its first terminal and enters DIR. --packs takes the first disk pack in
 ## media handling and looks at the second. --locked-door stands before the first locked door.
+## --application enters HELP at the first application terminal.
 
 const SETTLE_FRAMES := 90
 ## Frames to wait with --command, for slow output to finish.
@@ -229,6 +230,21 @@ func _ready() -> void:
 			main.player.camera.rotation.x = 0.25
 			main.building.update_now()
 			break
+	if OS.get_cmdline_user_args().has("--application"):
+		# At the first application terminal, powered, entering HELP.
+		var archive: Archive = main.building.archive
+		var area_id: int = archive.application_terminals.keys().filter(func(id: int) -> bool: return not archive.application_terminals[id].is_empty())[0]
+		var area: Dictionary = main.plan.areas[area_id]
+		main.building.power.unlimited = true
+		main.building.power.closed[area_id] = true
+		main.building.power.changed.emit()
+		main.player.global_position = main.building.area_origin(area, area["level"]) + Vector3(2.0, 0.0, 2.0)
+		main.building.update_now()
+		var node: Area = main.building.built["%d:%d" % [area_id, area["level"]]]
+		var terminal: Terminal = node.terminals.filter(func(t: Terminal) -> bool: return t.designation.begins_with("APPL"))[0]
+		main.player.global_position = terminal.global_position + terminal.global_basis.z * 1.0
+		main.player.enter_terminal(terminal)
+		terminal.console.submit_text("HELP")
 	if OS.get_cmdline_user_args().has("--hand-lamp"):
 		main.player.hand_lamp.visible = true
 	if OS.get_cmdline_user_args().has("--unpowered"):

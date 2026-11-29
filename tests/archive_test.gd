@@ -116,6 +116,33 @@ func _verify_seed(seed_value: int) -> void:
 	_verify(archive.unmount("BASE").begins_with("PACK") and inventory.items.has(pack), label + ": pack unmounted and carried")
 	inventory.free()
 
+	# Work orders: the first arrives at once and the next 40 minutes on. Complete the first: each
+	# ordered through the programs it asks for, in order, then out over a transmission terminal.
+	archive._process(0.0)
+	_verify(archive.orders.size() == 1, label + ": the first order arrives at the start")
+	var order: Dictionary = archive.orders[0]
+	_verify(not order["files"].is_empty() and order["arrived"] == 0.0, label + ": the order names a series, arriving at the start")
+	var transmission: String = archive.terminals.keys().filter(func(id: String) -> bool: return id.begins_with("TRANS"))[0]
+	for ordered: String in order["files"]:
+		var at: String = archive.terminals.keys().filter(func(id: String) -> bool: return archive.names(id).has(ordered))[0]
+		var route: Array[String] = []
+		for code in order["steps"]:
+			route.append(archive.programs.keys().filter(func(id: String) -> bool: return Archive.PROGRAMS[archive.programs[id]]["code"] == code)[0])
+		route.append(transmission)
+		for stop in route:
+			if stop != at:
+				_verify(archive.start_transfer(ordered, at, stop, false) == "", label + ": %s to %s" % [ordered, stop])
+				_settle(archive)
+				at = stop
+			if stop == transmission:
+				_verify(archive.start_transmission(ordered, stop) == "", label + ": %s transmitted" % ordered)
+			else:
+				_verify(archive.start_processing(ordered, stop) == "", label + ": %s through %s" % [ordered, archive.programs[stop]])
+			_settle(archive)
+		_verify(archive.steps_of(transmission, ordered) == order["steps"], label + ": %s marked %s" % [ordered, order["steps"]])
+	_verify(order["done"] and archive.completed_orders == 1, label + ": order complete and counted")
+	_verify(archive.orders.size() > 1, label + ": more orders arrived meanwhile (%d)" % archive.orders.size())
+
 	# A full storage terminal refuses a file bigger than its free space.
 	var big := ""
 	for name in archive.names("S0002"):
@@ -166,3 +193,11 @@ func _verify(condition: bool, description: String) -> void:
 		failures += 1
 		if failures < 30:
 			print("FAILED: " + description)
+
+
+## Runs the archive until every transfer and job has finished.
+func _settle(archive: Archive) -> void:
+	for i in 100:
+		if archive.transfers.is_empty():
+			return
+		archive._process(600.0)
