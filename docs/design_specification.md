@@ -378,6 +378,7 @@ terminal-iii/
   project.godot
   docs/
     design_specification.md   this document
+    naming_conventions.md     vocabulary and form of every name and string
 ```
 
 ## 7. Open items
