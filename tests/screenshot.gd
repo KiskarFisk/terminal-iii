@@ -9,7 +9,10 @@ extends Node
 ## up; --stair-sign stands back to read its level sign. --tunnel stands inside the first service
 ## tunnel on level 0, looking along it.
 ## --storage stands in the first hall of the storage set, looking down the aisle. --hand-lamp
-## switches the hand lamp on.
+## switches the hand lamp on. --plant stands on the plant room's walkway, looking along the
+## generating sets; --power-terminal locks the view to the power terminal. --suppression stands at
+## the end of a row of cylinders in the first fire suppression plant. --climate stands at the end
+## of the first air handling unit in the climate plant.
 
 const SETTLE_FRAMES := 90
 
@@ -93,6 +96,46 @@ func _ready() -> void:
 		main.player.global_position = main.building.area_origin(storage, storage["level"]) + first + across * 2.5 - down * 1.5
 		main.player.rotation.y = atan2(-down.x, -down.z)
 		main.player.camera.rotation.x = 0.0
+		main.building.update_now()
+	if OS.get_cmdline_user_args().has("--plant") or OS.get_cmdline_user_args().has("--power-terminal"):
+		var plant: Dictionary = main.plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "plant_room")[0]
+		var layout := AreaLayout.for_area(main.plan, plant, plant["level"])
+		var units := layout.props.filter(func(p: Dictionary) -> bool: return p["kind"] == "generator")
+		var origin: Vector3 = main.building.area_origin(plant, plant["level"])
+		var front := Vector3(sin(units[0]["yaw"]), 0.0, cos(units[0]["yaw"]))
+		var along: Vector3 = (units[1]["position"] - units[0]["position"]).normalized()
+		main.player.global_position = origin + units[0]["position"] + front * (AreaLayout.GENERATOR_FRONT + 1.6) - along * 3.0
+		main.player.rotation.y = atan2(-along.x, -along.z) - 0.35
+		main.player.camera.rotation.x = 0.15
+		main.building.update_now()
+		if OS.get_cmdline_user_args().has("--power-terminal"):
+			var area: Area = main.building.built["%d:%d" % [plant["id"], plant["level"]]]
+			var terminal: Terminal = area.terminals[0]
+			main.player.global_position = terminal.global_position + terminal.global_basis.z * 1.0
+			main.player.enter_terminal(terminal)
+	if OS.get_cmdline_user_args().has("--suppression"):
+		# At the end of the first fire suppression plant's first row of cylinders, looking along it.
+		var plant: Dictionary = main.plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "fire_suppression")[0]
+		var layout := AreaLayout.for_area(main.plan, plant, plant["level"])
+		var first: Vector3 = layout.cylinders[0]["position"]
+		var along: Vector3 = (layout.cylinders[2]["position"] - first).normalized()
+		var valve_wall: Vector3 = (first - layout.cylinders[1]["position"]).normalized()
+		main.player.global_position = main.building.area_origin(plant, plant["level"]) + first - along * 2.0 + valve_wall * 1.3
+		main.player.rotation.y = atan2(-along.x, -along.z) + 0.5 * signf(along.cross(valve_wall).y)
+		main.player.camera.rotation.x = 0.0
+		main.building.update_now()
+	if OS.get_cmdline_user_args().has("--climate"):
+		# In the climate plant, on the walkway before the air handling units, facing them.
+		var plant: Dictionary = main.plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "climate_plant")[0]
+		var layout := AreaLayout.for_area(main.plan, plant, plant["level"])
+		var units := layout.props.filter(func(p: Dictionary) -> bool: return p["kind"] == "air_handling_unit")
+		var centre := Vector3.ZERO
+		for unit: Dictionary in units:
+			centre += unit["position"] / units.size()
+		var along := Vector3(sin(units[0]["yaw"]), 0.0, cos(units[0]["yaw"]))
+		main.player.global_position = main.building.area_origin(plant, plant["level"]) + centre - along * (AreaLayout.AHU_SIZE.z * 0.5 + 4.5)
+		main.player.rotation.y = atan2(along.x, along.z) + PI
+		main.player.camera.rotation.x = 0.12
 		main.building.update_now()
 	if OS.get_cmdline_user_args().has("--hand-lamp"):
 		main.player.hand_lamp.visible = true

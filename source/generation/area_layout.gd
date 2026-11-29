@@ -521,8 +521,8 @@ func _place_suite_exits() -> void:
 # for_area() generates the interior of one area of a BuildingPlan on one level, sized to
 # its footprint and with its doorways where the plan put them. Each doorway is the area's
 # own wall cell, opened; a short passage joins it to the nearest open cell of the interior.
-# Kinds without a design of their own yet use the corridor maze as a stand-in, and the plant
-# room and cores a plain hall (docs/area_design.md).
+# Kinds without a design of their own built yet use the corridor maze as a stand-in
+# (docs/area_design.md).
 
 const OFFICE_CEILING := 2.4
 const HALL_FIXTURE_SPACING := 4
@@ -531,6 +531,9 @@ const HALL_FIXTURE_SPACING := 4
 var door_cells := {}
 ## Whether the area holds the base terminal (and so the player's start).
 var has_terminal := false
+## Whether the area has a breaker box beside its first doorway. The plant room has none: it is
+## on the station supply, always powered.
+var has_breaker := true
 
 
 static func for_area(plan: BuildingPlan, area: Dictionary, level: int) -> AreaLayout:
@@ -550,7 +553,11 @@ static func for_area(plan: BuildingPlan, area: Dictionary, level: int) -> AreaLa
 		"storage_set":
 			layout = generate_storage_set(seed_value, size, exits_wanted)
 		"plant_room":
-			layout = generate_hall(seed_value, size, exits_wanted, area["levels"] * BuildingPlan.STOREY_HEIGHT - 0.6)
+			layout = generate_plant_room(seed_value, plan, area, exits_wanted)
+		"climate_plant":
+			layout = generate_climate_plant(seed_value, size, exits_wanted)
+		"fire_suppression":
+			layout = generate_fire_suppression(seed_value, plan, area, exits_wanted)
 		_:
 			layout = generate_maze_to_fit(seed_value, size, exits_wanted)
 	return layout
@@ -656,21 +663,6 @@ func _carve_offices() -> void:
 			var centre := (Vector2(from) + Vector2(to) + Vector2.ONE) * 0.5
 			fixtures.append({"position": _metres(centre), "energy": 0.7})
 			along += 4
-
-
-## A plain hall: the whole interior open, with a grid of fixtures. Stand-in for the plant room
-## and the cores until they are built to their designs.
-static func generate_hall(seed_value: int, area_size: Vector2i, wanted: Array, ceiling: float) -> AreaLayout:
-	var layout := AreaLayout.new()
-	layout._begin(seed_value, area_size)
-	layout.ceiling_height = ceiling
-	layout._open_cells(Vector2i(1, 1), area_size - Vector2i(2, 2))
-	layout.room_cells.append(Rect2i(Vector2i.ONE, area_size - Vector2i(2, 2)))
-	for z in range(3, area_size.y - 1, HALL_FIXTURE_SPACING):
-		for x in range(3, area_size.x - 1, HALL_FIXTURE_SPACING):
-			layout.fixtures.append({"position": layout._metres(Vector2(x, z)), "energy": 1.0})
-	layout._apply_exits(wanted)
-	return layout
 
 
 ## The corridor maze sized to a footprint: as many lattice nodes as fit, the remainder solid.
@@ -1102,3 +1094,533 @@ func _carve_storage_set() -> void:
 					"yaw": yaw_of.call(inward)}))
 				signs.append(plate.merged({"text": "HALL %d\nTERMINALS %04d-%04d" % [hall, first_number, first_number + per_hall - 1],
 					"position": face - inward * (s + 0.035) + Vector3.UP * 1.8, "yaw": yaw_of.call(-inward)}))
+
+
+# ---------------------------------------------------------------------------
+# Plant room (docs/area_design.md section 4)
+# ---------------------------------------------------------------------------
+#
+# Canonical plan, in cells along the long axis and across it; the seed mirrors it either way:
+#
+#   border wall
+#   band, 6 cells:  control room (6 long) | wall | switchgear room (the rest)     ceiling 3 m
+#   wall, with an opening from each room into the hall
+#   generator hall: the units in a row, a walkway on the band side               ceiling 8 m
+#   border wall
+#
+# The rooms of the band have a slab at 3 m for their ceiling; the hall rises to 8 m. The plant
+# room is on the station supply, so it is always powered and has no breaker box.
+
+const PLANT_CEILING := 8.0
+const PLANT_ROOM_CEILING := 3.0
+const PLANT_BAND := 6
+const PLANT_CONTROL_LENGTH := 6
+const PLANT_UNITS_MIN := 4
+const PLANT_UNITS_MAX := 6
+const PLANT_UNITS_RUNNING := 2
+## Clear floor between the band wall and the fronts of the units' control cabinets.
+const PLANT_WALKWAY := 3.5
+## From a generating set's origin to the front of its control cabinet.
+const GENERATOR_FRONT := 3.65
+const PLANT_CABINET_PITCH := 0.9
+const OPENING_HEAD := 2.4
+const MERCURY_COLOUR := Color(0.78, 0.95, 0.92)
+const HAZARD_YELLOW := Color(0.85, 0.7, 0.1)
+
+
+static func generate_plant_room(seed_value: int, plan: BuildingPlan, area: Dictionary, wanted: Array) -> AreaLayout:
+	var layout := AreaLayout.new()
+	layout._begin(seed_value, area["footprint"].size)
+	layout.ceiling_height = PLANT_CEILING
+	layout.ceiling_colour = Color(0.5, 0.5, 0.48)
+	layout.ceiling_tile_size = 0.0
+	# Painted concrete: the joints are set too far apart to show.
+	layout.floor_colour = Color(0.42, 0.43, 0.42)
+	layout.floor_tile_size = 1000.0
+	layout.light_fade_distance = 40.0
+	layout.has_breaker = false
+	var frame := layout._carve_plant_room()
+	layout._apply_exits(wanted)
+	layout._furnish_plant_room(frame, plan, area)
+	return layout
+
+
+## The cells inside each doorway and around them, as a set: where nothing is to stand.
+func _exit_clearance() -> Dictionary:
+	var clear := {}
+	for exit in exits:
+		var side: Vector2i = exit["side"]
+		var inside_point: Vector3 = exit["position"] - Vector3(side.x, 0.0, side.y) * cell_size * 0.5
+		var inside := Vector2i(floori(inside_point.x / cell_size), floori(inside_point.z / cell_size))
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				clear[inside + Vector2i(dx, dz)] = true
+	return clear
+
+
+## Canonical cells and metres (along the long axis, across it) to the area's own, with the
+## seed's mirroring either way.
+func _mirrored_frame() -> Dictionary:
+	var along_x := size.x >= size.y
+	var length := size.x if along_x else size.y
+	var breadth := size.y if along_x else size.x
+	var flip_along := _rng.randi_range(0, 1) == 1
+	var flip_across := _rng.randi_range(0, 1) == 1
+	var s := cell_size
+	var cell := func(along: int, across: int) -> Vector2i:
+		var a := length - 1 - along if flip_along else along
+		var c := breadth - 1 - across if flip_across else across
+		return Vector2i(a, c) if along_x else Vector2i(c, a)
+	var point := func(along: float, across: float) -> Vector3:
+		var a := length * s - along if flip_along else along
+		var c := breadth * s - across if flip_across else across
+		return Vector3(a, 0.0, c) if along_x else Vector3(c, 0.0, a)
+	var direction := func(along: float, across: float) -> Vector3:
+		var a := -along if flip_along else along
+		var c := -across if flip_across else across
+		return Vector3(a, 0.0, c) if along_x else Vector3(c, 0.0, a)
+	return {"length": length, "breadth": breadth, "cell": cell, "point": point, "direction": direction}
+
+
+func _carve_plant_room() -> Dictionary:
+	var frame := _mirrored_frame()
+	var length: int = frame["length"]
+	var breadth: int = frame["breadth"]
+	var cell: Callable = frame["cell"]
+	var open_rect := func(along_from: int, across_from: int, along_to: int, across_to: int) -> Rect2i:
+		var a: Vector2i = cell.call(along_from, across_from)
+		var b: Vector2i = cell.call(along_to, across_to)
+		_open_cells(a, b)
+		return Rect2i(a.min(b), (a - b).abs() + Vector2i.ONE)
+	var wall_row := PLANT_BAND + 1
+	room_cells.append(open_rect.call(1, wall_row + 1, length - 2, breadth - 2))
+	room_cells.append(open_rect.call(1, 1, PLANT_CONTROL_LENGTH, PLANT_BAND))
+	room_cells.append(open_rect.call(PLANT_CONTROL_LENGTH + 2, 1, length - 2, PLANT_BAND))
+	# Each room opens into the hall through two cells; the rooms open into each other through one.
+	var switchgear_middle := (PLANT_CONTROL_LENGTH + length) / 2
+	var openings := [[3, wall_row], [4, wall_row], [switchgear_middle, wall_row], [switchgear_middle + 1, wall_row],
+		[PLANT_CONTROL_LENGTH + 1, PLANT_BAND / 2]]
+	for opening: Array in openings:
+		open_rect.call(opening[0], opening[1], opening[0], opening[1])
+	frame["openings"] = openings
+	return frame
+
+
+func _furnish_plant_room(frame: Dictionary, plan: BuildingPlan, area: Dictionary) -> void:
+	var length: int = frame["length"]
+	var breadth: int = frame["breadth"]
+	var point: Callable = frame["point"]
+	var direction: Callable = frame["direction"]
+	var cell: Callable = frame["cell"]
+	var s := cell_size
+	var yaw_of := func(facing: Vector3) -> float:
+		return atan2(facing.x, facing.z)
+	var cell_of := func(position: Vector3) -> Vector2i:
+		return Vector2i(floori(position.x / s), floori(position.z / s))
+	var along_axis: Vector3 = direction.call(1.0, 0.0)
+	var toward_band: Vector3 = direction.call(0.0, -1.0)
+	var middle := length * s * 0.5
+	var hall_from := (PLANT_BAND + 2) * s
+	var hall_to := (breadth - 1) * s
+	var band_middle := (PLANT_BAND * 0.5 + 1.0) * s
+
+	# Nothing stands in front of a doorway or an opening.
+	var clear := _exit_clearance()
+	for opening: Array in frame["openings"]:
+		for along in range(opening[0] - 1, opening[0] + 2):
+			for across in range(opening[1] - 1, opening[1] + 2):
+				clear[cell.call(along, across)] = true
+
+	# Generating sets in a row down the hall, their control cabinets facing the walkway.
+	var count := _rng.randi_range(PLANT_UNITS_MIN, PLANT_UNITS_MAX)
+	var running := {}
+	while running.size() < PLANT_UNITS_RUNNING:
+		running[_rng.randi_range(1, count)] = true
+	var pitch := (length - 2) * s / count
+	var unit_across := hall_from + PLANT_WALKWAY + GENERATOR_FRONT
+	for i in count:
+		var position: Vector3 = point.call(s + pitch * (i + 0.5), unit_across)
+		props.append({"kind": "generator", "position": position, "yaw": yaw_of.call(toward_band), "number": i + 1,
+			"running": running.has(i + 1), "ceiling": PLANT_CEILING})
+		signs.append({"text": "UNIT %d" % (i + 1), "position": position + toward_band * (GENERATOR_FRONT + 0.01) + Vector3.UP * 1.72,
+			"yaw": yaw_of.call(toward_band), "glyph_height": 0.08, "ink": Color(0.08, 0.08, 0.08), "background": Color(0.86, 0.85, 0.8)})
+		# High-bay lamps between the units, and over the walkway.
+		fixtures.append({"position": point.call(s + pitch * i, unit_across), "energy": 1.0, "high_bay": true})
+	fixtures.append({"position": point.call(s + pitch * count, unit_across), "energy": 1.0, "high_bay": true})
+	for along in range(3, length - 2, 6):
+		fixtures.append({"position": point.call((along + 0.5) * s, hall_from + 1.8), "energy": 0.8, "high_bay": true})
+
+	# Walkway lines on the floor; cable trays overhead along the walkway, pipework on the far wall.
+	var run := (length - 2) * s
+	var lengthwise: float = yaw_of.call(along_axis)
+	for across in [hall_from + 0.3, hall_from + PLANT_WALKWAY - 0.3]:
+		solids.append({"centre": point.call(middle, across) + Vector3.UP * 0.003, "size": Vector3(0.1, 0.006, run),
+			"yaw": lengthwise, "colour": HAZARD_YELLOW})
+	for tray in [[hall_from + 0.9, 6.2], [hall_from + 2.2, 6.6]]:
+		solids.append({"centre": point.call(middle, tray[0]) + Vector3.UP * tray[1], "size": Vector3(0.6, 0.06, run),
+			"yaw": lengthwise, "colour": Color(0.62, 0.62, 0.6)})
+		solids.append({"centre": point.call(middle, tray[0]) + Vector3.UP * (tray[1] + 0.06), "size": Vector3(0.48, 0.06, run),
+			"yaw": lengthwise, "colour": Color(0.12, 0.12, 0.13)})
+	for pipe in [[4.6, 0.35], [5.3, 0.25]]:
+		solids.append({"centre": point.call(middle, hall_to - 0.35) + Vector3.UP * pipe[0], "size": Vector3(pipe[1], pipe[1], run),
+			"yaw": lengthwise, "colour": Color(0.28, 0.34, 0.3)})
+
+	# The rooms' ceiling slab, and the wall over each opening up to the hall's ceiling.
+	solids.append({"centre": point.call(middle, band_middle) + Vector3.UP * (PLANT_ROOM_CEILING + 0.1),
+		"size": Vector3(PLANT_BAND * s, 0.2, run), "yaw": lengthwise, "colour": Color(0.78, 0.78, 0.75)})
+	for opening: Array in frame["openings"]:
+		var head := PLANT_CEILING - OPENING_HEAD
+		solids.append({"centre": point.call((opening[0] + 0.5) * s, (opening[1] + 0.5) * s) + Vector3.UP * (OPENING_HEAD + head * 0.5),
+			"size": Vector3(s, head, s), "yaw": 0.0, "colour": wall_colour})
+	for along in range(PLANT_CONTROL_LENGTH + 4, length - 2, 4):
+		fixtures.append({"position": point.call((along + 0.5) * s, band_middle), "energy": 0.9, "ceiling": PLANT_ROOM_CEILING})
+	fixtures.append({"position": point.call((PLANT_CONTROL_LENGTH * 0.5 + 1.0) * s, band_middle), "energy": 0.7,
+		"ceiling": PLANT_ROOM_CEILING})
+
+	# Distribution cabinets down both sides of the switchgear room, one per circuit: every other
+	# area of the building, each on its own circuit for now. Where there are more circuits than
+	# cabinets, a cabinet feeds several; any left over are spares.
+	var slots: Array[Dictionary] = []
+	for wall in [[s, 1.0], [(PLANT_BAND + 1) * s, -1.0]]:
+		var facing: Vector3 = direction.call(0.0, wall[1])
+		var along: float = (PLANT_CONTROL_LENGTH + 2) * s + 0.6
+		while along <= (length - 1) * s - 0.6:
+			var position: Vector3 = point.call(along, wall[0] + wall[1] * 0.32)
+			if not clear.has(cell_of.call(position)):
+				slots.append({"position": position, "facing": facing})
+			along += PLANT_CABINET_PITCH
+	var circuits := plan.areas.filter(func(other: Dictionary) -> bool: return other["id"] != area["id"])
+	var per_cabinet := ceili(circuits.size() / float(maxi(slots.size(), 1)))
+	for i in slots.size():
+		var slot: Dictionary = slots[i]
+		var fed := circuits.slice(i * per_cabinet, (i + 1) * per_cabinet)
+		var label := ["CIRCUIT %02d" % (i + 1)] if not fed.is_empty() else ["SPARE"]
+		for other: Dictionary in fed:
+			label.append("%s L%d" % [other["designation"], other["level"]])
+		props.append({"kind": "switchgear_cabinet", "position": slot["position"], "yaw": yaw_of.call(slot["facing"])})
+		signs.append({"text": "\n".join(label), "position": slot["position"] + slot["facing"] * 0.302 + Vector3.UP * 1.6,
+			"yaw": yaw_of.call(slot["facing"]), "glyph_height": 0.04, "ink": Color(0.08, 0.08, 0.08), "background": Color(0.86, 0.85, 0.8)})
+
+	# The power terminal, against a wall of the control room with no doorway before it.
+	var lines := ["PLANT STATUS", "", "UNIT   STATE"]
+	for number in range(1, count + 1):
+		lines.append("%-6d %s" % [number, "RUNNING, ON LINE" if running.has(number) else "STOPPED, AVAILABLE"])
+	lines.append_array(["", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""])
+	var room_middle := (PLANT_CONTROL_LENGTH * 0.5 + 1.0) * s
+	for place in [[point.call(s + 0.45, band_middle), direction.call(1.0, 0.0)],
+			[point.call(room_middle, s + 0.45), direction.call(0.0, 1.0)],
+			[point.call(room_middle - 1.5, s + 0.45), direction.call(0.0, 1.0)]]:
+		if not clear.has(cell_of.call(place[0])):
+			props.append({"kind": "power_terminal", "position": place[0], "yaw": yaw_of.call(place[1]), "lines": lines})
+			break
+
+
+# ---------------------------------------------------------------------------
+# Fire suppression plant (docs/area_design.md section 8)
+# ---------------------------------------------------------------------------
+#
+# One room, mirrored by the seed. Along one long wall stand the selector valves, one per
+# protected zone, fed from a header pipe and each sending its distribution pipe out through the
+# wall; on a short wall, the zone panel; across the rest of the floor, banks of carbon dioxide
+# cylinders in rows, each row's manifold joined to the header.
+
+const SUPPRESSION_CEILING := 3.5
+const CYLINDER_RADIUS := 0.135
+const CYLINDER_HEIGHT := 1.65
+const CYLINDER_PITCH := 0.3
+## Cylinders across a bank; each bank is two deep.
+const BANK_CYLINDERS := 10
+const BANK_GAP := 1.0
+const BANK_ROW_PITCH := 2.2
+const BANK_PLINTH := 0.1
+const VALVE_PITCH := 1.2
+const HEADER_HEIGHT := 2.8
+const MANIFOLD_HEIGHT := 2.0
+const PIPE_GREY := Color(0.45, 0.46, 0.45)
+const WARNING_YELLOW := Color(0.9, 0.75, 0.1)
+
+## Each cylinder: { "position": Vector3 (the floor below it), "yaw": float }.
+var cylinders: Array[Dictionary] = []
+
+
+static func generate_fire_suppression(seed_value: int, plan: BuildingPlan, area: Dictionary, wanted: Array) -> AreaLayout:
+	var layout := AreaLayout.new()
+	layout._begin(seed_value, area["footprint"].size)
+	layout.ceiling_height = SUPPRESSION_CEILING
+	layout.ceiling_colour = Color(0.62, 0.62, 0.6)
+	layout.ceiling_tile_size = 0.0
+	layout.floor_colour = Color(0.4, 0.41, 0.41)
+	layout.floor_tile_size = 1000.0
+	layout.wall_colour = Color(0.6, 0.6, 0.58)
+	layout._open_cells(Vector2i.ONE, layout.size - Vector2i(2, 2))
+	layout.room_cells.append(Rect2i(Vector2i.ONE, layout.size - Vector2i(2, 2)))
+	layout._apply_exits(wanted)
+	layout._furnish_fire_suppression(plan, area)
+	return layout
+
+
+func _furnish_fire_suppression(plan: BuildingPlan, area: Dictionary) -> void:
+	var frame := _mirrored_frame()
+	var length: int = frame["length"]
+	var breadth: int = frame["breadth"]
+	var point: Callable = frame["point"]
+	var direction: Callable = frame["direction"]
+	var s := cell_size
+	var yaw_of := func(facing: Vector3) -> float:
+		return atan2(facing.x, facing.z)
+	var cell_of := func(position: Vector3) -> Vector2i:
+		return Vector2i(floori(position.x / s), floori(position.z / s))
+	var clear := _exit_clearance()
+	var lengthwise: float = yaw_of.call(direction.call(1.0, 0.0))
+	var away_from_valves: Vector3 = direction.call(0.0, 1.0)
+	var along_from := s
+	var along_to := (length - 1) * s
+	var across_to := (breadth - 1) * s
+	var header_across := s + 0.3
+
+	# Banks of cylinders in rows, each row's manifold rising at its start and running to the header.
+	var bank_width := BANK_CYLINDERS * CYLINDER_PITCH
+	var row_across := s + 3.2
+	while row_across + 0.35 <= across_to - 1.5:
+		var row_start := -1.0
+		var row_end := -1.0
+		var along := along_from + 2.5
+		while along + bank_width <= along_to - 2.5:
+			var free := true
+			for corner in [along, along + bank_width]:
+				for depth in [-0.35, 0.35]:
+					if clear.has(cell_of.call(point.call(corner, row_across + depth))):
+						free = false
+			if free:
+				for i in BANK_CYLINDERS:
+					for depth in [-0.15, 0.15]:
+						cylinders.append({"position": point.call(along + CYLINDER_PITCH * (i + 0.5), row_across + depth), "yaw": 0.0})
+				var centre: Vector3 = point.call(along + bank_width * 0.5, row_across)
+				solids.append({"centre": centre + Vector3.UP * BANK_PLINTH * 0.5, "size": Vector3(0.7, BANK_PLINTH, bank_width),
+					"yaw": lengthwise, "colour": Color(0.25, 0.25, 0.25)})
+				# The rack's strap, holding the cylinders upright.
+				solids.append({"centre": centre + Vector3.UP * 1.25, "size": Vector3(0.72, 0.06, bank_width),
+					"yaw": lengthwise, "colour": Color(0.2, 0.2, 0.2)})
+				row_start = along if row_start < 0.0 else row_start
+				row_end = along + bank_width
+			along += bank_width + BANK_GAP
+		if row_end > 0.0:
+			var riser := row_start - 0.2
+			solids.append({"centre": point.call((riser + row_end) * 0.5, row_across) + Vector3.UP * MANIFOLD_HEIGHT,
+				"size": Vector3(0.1, 0.1, row_end - riser), "yaw": lengthwise, "colour": PIPE_GREY})
+			solids.append({"centre": point.call(riser, row_across) + Vector3.UP * (MANIFOLD_HEIGHT + HEADER_HEIGHT) * 0.5,
+				"size": Vector3(0.1, HEADER_HEIGHT - MANIFOLD_HEIGHT + 0.1, 0.1), "yaw": 0.0, "colour": PIPE_GREY})
+			solids.append({"centre": point.call(riser, (header_across + row_across) * 0.5) + Vector3.UP * HEADER_HEIGHT,
+				"size": Vector3(0.1, 0.1, row_across - header_across), "yaw": yaw_of.call(away_from_valves), "colour": PIPE_GREY})
+		row_across += BANK_ROW_PITCH
+	solids.append({"centre": point.call(length * s * 0.5, header_across) + Vector3.UP * HEADER_HEIGHT,
+		"size": Vector3(0.14, 0.14, along_to - along_from - 1.0), "yaw": lengthwise, "colour": PIPE_GREY})
+
+	# Selector valves along the valve wall, one per zone; where there are more zones than room for
+	# valves, a valve serves several.
+	var zones := plan.protected_zones(area)
+	var slots: Array[Vector3] = []
+	var along := along_from + 1.0
+	while along <= along_to - 1.0:
+		var position: Vector3 = point.call(along, s + 0.25)
+		if not clear.has(cell_of.call(position)):
+			slots.append(position)
+		along += VALVE_PITCH
+	var valve_count := mini(zones.size(), slots.size())
+	var per_valve := maxi(ceili(zones.size() / float(maxi(valve_count, 1))), 1)
+	valve_count = ceili(zones.size() / float(per_valve))
+	var panel_rows: Array[String] = []
+	for i in valve_count:
+		var served := zones.slice(i * per_valve, (i + 1) * per_valve)
+		var label := ["ZONE %02d" % (i + 1)]
+		for zone: Dictionary in served:
+			label.append("%s L%d" % [zone["designation"], zone["level"]])
+		props.append({"kind": "selector_valve", "position": slots[i], "yaw": yaw_of.call(away_from_valves),
+			"header": HEADER_HEIGHT, "ceiling": SUPPRESSION_CEILING})
+		signs.append({"text": "\n".join(label), "position": slots[i] - away_from_valves * 0.24 + Vector3.UP * 1.0,
+			"yaw": yaw_of.call(away_from_valves), "glyph_height": 0.04, "ink": Color(0.08, 0.08, 0.08), "background": Color(0.86, 0.85, 0.8)})
+		panel_rows.append("ZONE %02d  %s%s" % [i + 1, served[0]["designation"], " ETC." if served.size() > 1 else ""])
+
+	# The zone panel on whichever short wall has no doorway before it: a lamp per zone (armed,
+	# released), indication only.
+	var width := 0
+	for row in panel_rows:
+		width = maxi(width, row.length())
+	for i in panel_rows.size():
+		panel_rows[i] = panel_rows[i].rpad(width)
+	var middle_across := breadth * s * 0.5
+	for end in [[along_from + 0.04, 1.0], [along_to - 0.04, -1.0]]:
+		var position: Vector3 = point.call(end[0], middle_across)
+		if not panel_rows.is_empty() and not clear.has(cell_of.call(position + direction.call(end[1], 0.0) * 0.5)):
+			props.append({"kind": "zone_panel", "position": position, "yaw": yaw_of.call(direction.call(end[1], 0.0)), "rows": panel_rows})
+			break
+
+	# A warning beside each doorway, on the side away from the breaker box.
+	for exit in exits:
+		var side: Vector2i = exit["side"]
+		var right := Vector2i(-side.y, side.x)
+		var inside: Vector2i = cell_of.call(exit["position"] - Vector3(side.x, 0.0, side.y) * s * 0.5)
+		if is_open(inside + side - right) or not is_open(inside - right):
+			continue
+		var inward := Vector3(-side.x, 0.0, -side.y)
+		signs.append({"text": "WARNING\nCARBON DIOXIDE\nDO NOT ENTER\nWHEN ALARM SOUNDS", "position": exit["position"] - Vector3(right.x, 0.0, right.y) * 1.0 + inward * 0.035 + Vector3.UP * 1.6,
+			"yaw": yaw_of.call(inward), "glyph_height": 0.06, "ink": Color(0.05, 0.05, 0.05), "background": WARNING_YELLOW, "board": true})
+
+	# Cold, bright light; the faint hiss of the plant.
+	for x in range(2, size.x - 1, 4):
+		for z in range(2, size.y - 1, 4):
+			fixtures.append({"position": _metres(Vector2(x, z) + Vector2(0.5, 0.5)), "energy": 1.2})
+	props.append({"kind": "hiss", "position": point.call(length * s * 0.5, middle_across) + Vector3.UP * 2.0, "yaw": 0.0})
+
+
+# ---------------------------------------------------------------------------
+# Climate plant (docs/area_design.md section 9)
+# ---------------------------------------------------------------------------
+#
+# One hall, mirrored by the seed, with the control booth walled off in one corner:
+#
+#   booth (5 x 3 cells) |  chillers, each with its pump  |  air handling units in rows,
+#   opening to the hall  |  painted walkway                |  ducts rising into a main duct
+#
+# The air handling units are the size of shipping containers, lying along the long axis at the
+# far end of the hall.
+
+const CLIMATE_CEILING := 4.2
+const CLIMATE_BOOTH := Vector2i(5, 3)
+const AHU_SIZE := Vector3(2.44, 2.59, 12.2)
+const AHU_PLINTH := 0.15
+const AHU_ROW_PITCH := 4.6
+const AHU_MAXIMUM := 4
+const CHILLER_SIZE := Vector3(2.0, 1.8, 4.0)
+const CHILLER_PITCH := 3.2
+const CHILLER_MAXIMUM := 3
+
+
+static func generate_climate_plant(seed_value: int, area_size: Vector2i, wanted: Array) -> AreaLayout:
+	var layout := AreaLayout.new()
+	layout._begin(seed_value, area_size)
+	layout.ceiling_height = CLIMATE_CEILING
+	layout.ceiling_colour = Color(0.55, 0.55, 0.53)
+	layout.ceiling_tile_size = 0.0
+	layout.floor_colour = Color(0.42, 0.43, 0.42)
+	layout.floor_tile_size = 1000.0
+	var frame := layout._carve_climate_plant()
+	layout._apply_exits(wanted)
+	layout._furnish_climate_plant(frame)
+	return layout
+
+
+func _carve_climate_plant() -> Dictionary:
+	var frame := _mirrored_frame()
+	var cell: Callable = frame["cell"]
+	_open_cells(Vector2i.ONE, size - Vector2i(2, 2))
+	# The booth's two inner walls, and the opening from it into the hall.
+	for along in range(1, CLIMATE_BOOTH.x + 2):
+		var wall: Vector2i = cell.call(along, CLIMATE_BOOTH.y + 1)
+		cells[wall.y * size.x + wall.x] = CELL_SOLID
+	for across in range(1, CLIMATE_BOOTH.y + 2):
+		var wall: Vector2i = cell.call(CLIMATE_BOOTH.x + 1, across)
+		cells[wall.y * size.x + wall.x] = CELL_SOLID
+	var opening: Vector2i = cell.call(3, CLIMATE_BOOTH.y + 1)
+	cells[opening.y * size.x + opening.x] = CELL_OPEN
+	frame["opening"] = [3, CLIMATE_BOOTH.y + 1]
+	var booth_a: Vector2i = cell.call(1, 1)
+	var booth_b: Vector2i = cell.call(CLIMATE_BOOTH.x, CLIMATE_BOOTH.y)
+	room_cells.append(Rect2i(booth_a.min(booth_b), (booth_a - booth_b).abs() + Vector2i.ONE))
+	room_cells.append(Rect2i(Vector2i.ONE, size - Vector2i(2, 2)))
+	return frame
+
+
+func _furnish_climate_plant(frame: Dictionary) -> void:
+	var length: int = frame["length"]
+	var breadth: int = frame["breadth"]
+	var point: Callable = frame["point"]
+	var direction: Callable = frame["direction"]
+	var cell: Callable = frame["cell"]
+	var s := cell_size
+	var yaw_of := func(facing: Vector3) -> float:
+		return atan2(facing.x, facing.z)
+	var cell_of := func(position: Vector3) -> Vector2i:
+		return Vector2i(floori(position.x / s), floori(position.z / s))
+	var clear := _exit_clearance()
+	var opening: Array = frame["opening"]
+	for along in range(opening[0] - 1, opening[0] + 2):
+		for across in range(opening[1] - 1, opening[1] + 2):
+			clear[cell.call(along, across)] = true
+	# Whether a rectangle of floor (canonical metres) is open and clear of every doorway.
+	var free := func(along_from: float, along_to: float, across_from: float, across_to: float) -> bool:
+		var along := along_from
+		while along <= along_to + 0.01:
+			var across := across_from
+			while across <= across_to + 0.01:
+				var here: Vector2i = cell_of.call(point.call(along, across))
+				if clear.has(here) or not is_open(here):
+					return false
+				across += minf(1.0, maxf(across_to - across, 0.01))
+			along += minf(1.0, maxf(along_to - along, 0.01))
+		return true
+	var lengthwise: Vector3 = direction.call(1.0, 0.0)
+	var crosswise: Vector3 = direction.call(0.0, 1.0)
+	var along_end := (length - 1) * s
+	var across_end := (breadth - 1) * s
+
+	# Air handling units in rows at the far end, each with its duct rising into a main duct.
+	var unit_along := along_end - 2.5 - AHU_SIZE.z * 0.5
+	var riser_along := unit_along - AHU_SIZE.z * 0.5 + 0.9
+	var units: Array[int] = []
+	var first_across := -1.0
+	var last_across := -1.0
+	var across := s + 2.5 + AHU_SIZE.x * 0.5
+	while across + AHU_SIZE.x * 0.5 <= across_end - 2.0 and units.size() < AHU_MAXIMUM:
+		if free.call(unit_along - AHU_SIZE.z * 0.5, unit_along + AHU_SIZE.z * 0.5, across - AHU_SIZE.x * 0.5, across + AHU_SIZE.x * 0.5):
+			var number := units.size() + 1
+			var position: Vector3 = point.call(unit_along, across)
+			props.append({"kind": "air_handling_unit", "position": position, "yaw": yaw_of.call(lengthwise), "number": number,
+				"ceiling": CLIMATE_CEILING})
+			for side in [1.0, -1.0]:
+				signs.append({"text": "AIR HANDLING UNIT %d" % number, "position": position + crosswise * side * (AHU_SIZE.x * 0.5 + 0.01) + Vector3.UP * 2.0,
+					"yaw": yaw_of.call(crosswise * side), "glyph_height": 0.1, "ink": Color(0.08, 0.08, 0.08), "background": Color(0.86, 0.85, 0.8)})
+			units.append(number)
+			first_across = across if first_across < 0.0 else first_across
+			last_across = across
+		across += AHU_ROW_PITCH
+	if not units.is_empty():
+		solids.append({"centre": point.call(riser_along, (first_across + last_across) * 0.5) + Vector3.UP * (CLIMATE_CEILING - 0.35),
+			"size": Vector3(last_across - first_across + 1.6, 0.7, 1.6), "yaw": yaw_of.call(lengthwise), "colour": Color(0.6, 0.62, 0.62)})
+		# The painted walkway along the ends of the units.
+		for line_along in [unit_along - AHU_SIZE.z * 0.5 - 0.5, unit_along - AHU_SIZE.z * 0.5 - 2.3]:
+			solids.append({"centre": point.call(line_along, breadth * s * 0.5) + Vector3.UP * 0.003, "size": Vector3(0.1, 0.006, across_end - s - 1.0),
+				"yaw": yaw_of.call(crosswise), "colour": HAZARD_YELLOW})
+
+	# Chillers, each with its pump, beside the booth, lying along the long axis.
+	var chiller_along := s + 1.5 + CHILLER_SIZE.z * 0.5
+	var chiller_reach := chiller_along + CHILLER_SIZE.z * 0.5 + 1.6
+	var chillers := 0
+	if chiller_reach <= unit_along - AHU_SIZE.z * 0.5 - 2.5:
+		across = (CLIMATE_BOOTH.y + 2) * s + 1.5 + CHILLER_SIZE.x * 0.5
+		while across + CHILLER_SIZE.x * 0.5 <= across_end - 1.5 and chillers < CHILLER_MAXIMUM:
+			if free.call(chiller_along - CHILLER_SIZE.z * 0.5, chiller_reach, across - CHILLER_SIZE.x * 0.5, across + CHILLER_SIZE.x * 0.5):
+				chillers += 1
+				var position: Vector3 = point.call(chiller_along, across)
+				props.append({"kind": "chiller", "position": position, "yaw": yaw_of.call(lengthwise), "number": chillers, "ceiling": CLIMATE_CEILING})
+				signs.append({"text": "CHILLER %d" % chillers, "position": position + crosswise * (CHILLER_SIZE.x * 0.5 + 0.01) + Vector3.UP * 1.4,
+					"yaw": yaw_of.call(crosswise), "glyph_height": 0.08, "ink": Color(0.08, 0.08, 0.08), "background": Color(0.86, 0.85, 0.8)})
+			across += CHILLER_PITCH
+
+	# The environmental terminal, in the booth against a wall with no doorway before it.
+	var lines := ["GAS DETECTION", "ALL AREAS NORMAL: CO2 0.04 PERCENT", "", "AIR HANDLING"]
+	for number in units:
+		lines.append("UNIT %d  RUNNING" % number)
+	lines.append_array(["", "PURGE", "NONE IN PROGRESS", "", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""])
+	var booth_middle := (CLIMATE_BOOTH.y * 0.5 + 1.0) * s
+	for place in [[point.call(s + 0.45, booth_middle), direction.call(1.0, 0.0)],
+			[point.call(3.5 * s, s + 0.45), direction.call(0.0, 1.0)],
+			[point.call(1.8 * s, s + 0.45), direction.call(0.0, 1.0)]]:
+		if not clear.has(cell_of.call(place[0])):
+			props.append({"kind": "environmental_terminal", "position": place[0], "yaw": yaw_of.call(place[1]), "lines": lines})
+			break
+
+	for x in range(2, size.x - 1, 4):
+		for z in range(2, size.y - 1, 4):
+			if is_open(Vector2i(x, z)):
+				fixtures.append({"position": _metres(Vector2(x, z) + Vector2(0.5, 0.5)), "energy": 1.3})

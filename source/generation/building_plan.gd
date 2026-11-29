@@ -700,6 +700,30 @@ func _lock_locked_kinds() -> void:
 			doorway["locked"] = true
 
 
+## Kinds no fire suppression plant protects.
+const UNPROTECTED_KINDS := ["stair_core", "service_tunnel", "fire_suppression"]
+
+
+## The areas a fire suppression plant floods in a fire: of every area but the cores, the tunnels
+## and the plants themselves, those nearer to this plant than to any other, a storey counting as
+## four cells (docs/area_design.md section 8).
+func protected_zones(plant: Dictionary) -> Array[Dictionary]:
+	var plants := areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "fire_suppression")
+	var separation := func(a: Dictionary, b: Dictionary) -> float:
+		return Vector2(a["footprint"].get_center()).distance_to(Vector2(b["footprint"].get_center())) + absi(a["level"] - b["level"]) * 4.0
+	var result: Array[Dictionary] = []
+	for area in areas:
+		if UNPROTECTED_KINDS.has(area["kind"]):
+			continue
+		var nearest: Dictionary = plants[0]
+		for candidate: Dictionary in plants:
+			if separation.call(area, candidate) < separation.call(area, nearest):
+				nearest = candidate
+		if nearest["id"] == plant["id"]:
+			result.append(area)
+	return result
+
+
 ## Number of areas that are not locked areas: those reachable without access files.
 func open_area_count() -> int:
 	return areas.filter(func(a: Dictionary) -> bool: return not LOCKED_KINDS.has(a["kind"])).size()

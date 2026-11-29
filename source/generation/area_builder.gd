@@ -29,12 +29,13 @@ static func build(layout: AreaLayout) -> Area:
 			_add_doorway_lamp(area, layout, exit)
 		else:
 			_add_exit(area, exit)
-	if not layout.exits.is_empty():
+	if not layout.exits.is_empty() and layout.has_breaker:
 		_add_breaker_box(area, layout.exits[0])
 	if layout.has_terminal:
 		_add_base_terminal(area, layout)
 	_add_props(area, layout)
 	_add_storage_terminals(area, layout)
+	_add_cylinders(area, layout)
 	_add_stairs(area, layout)
 	if layout.fog_density > 0.0:
 		_add_fog(area, layout)
@@ -218,13 +219,17 @@ static func _powered_box(area: Area, size: Vector3, colour: Color, emission: flo
 	return box
 
 
-## A fluorescent strip and its light at each fixture of the layout; the fixture's energy
-## scales both (control rooms are kept dim).
+## A fluorescent strip and its light at each fixture of the layout, or a high-bay lamp; the
+## fixture's energy scales both (control rooms are kept dim). A fixture may give the height of
+## the ceiling above it, where that differs from the area's.
 static func _add_fixtures(area: Area, layout: AreaLayout) -> void:
-	var h := layout.ceiling_height
 	for fixture in layout.fixtures:
 		var centre: Vector3 = fixture["position"]
 		var energy: float = fixture["energy"]
+		var h: float = fixture.get("ceiling", layout.ceiling_height)
+		if fixture.get("high_bay", false):
+			_add_high_bay(area, layout, centre + Vector3.UP * h, energy)
+			continue
 		var strip := _powered_box(area, Vector3(1.2, 0.05, 0.15), FIXTURE_COLOUR, 3.4 * energy)
 		strip.position = centre + Vector3(0.0, h - 0.025, 0.0)
 		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -244,6 +249,44 @@ static func _add_fixtures(area: Area, layout: AreaLayout) -> void:
 		light.distance_fade_shadow = minf(layout.light_fade_distance, 22.0)
 		area.add_child(light)
 		area.lights.append(light)
+
+
+## A high-bay mercury-vapour lamp hanging on a rod from the ceiling point given, in its cold
+## blue-green light (docs/area_design.md section 4.4).
+static func _add_high_bay(area: Area, layout: AreaLayout, ceiling: Vector3, energy: float) -> void:
+	var rod := _box(Vector3(0.03, 0.8, 0.03), Color(0.2, 0.2, 0.2))
+	rod.position = ceiling - Vector3.UP * 0.4
+	area.add_child(rod)
+	var shade := CylinderMesh.new()
+	shade.top_radius = 0.08
+	shade.bottom_radius = 0.32
+	shade.height = 0.3
+	var shade_material := StandardMaterial3D.new()
+	shade_material.albedo_color = Color(0.3, 0.31, 0.3)
+	shade.material = shade_material
+	var housing := MeshInstance3D.new()
+	housing.mesh = shade
+	housing.position = ceiling - Vector3.UP * 0.95
+	# The light hangs below the shade; its shadow on the ceiling would be a hard black disc.
+	housing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rod.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	area.add_child(housing)
+	var glass := _powered_box(area, Vector3(0.36, 0.02, 0.36), AreaLayout.MERCURY_COLOUR, 3.0 * energy)
+	glass.position = ceiling - Vector3.UP * 1.1
+	glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	area.add_child(glass)
+	var light := OmniLight3D.new()
+	light.position = ceiling - Vector3.UP * 1.3
+	light.light_color = AreaLayout.MERCURY_COLOUR
+	light.light_energy = 2.2 * energy
+	light.omni_range = 16.0
+	light.shadow_enabled = true
+	light.distance_fade_enabled = true
+	light.distance_fade_begin = layout.light_fade_distance
+	light.distance_fade_length = 6.0
+	light.distance_fade_shadow = minf(layout.light_fade_distance, 22.0)
+	area.add_child(light)
+	area.lights.append(light)
 
 
 ## Position on the inside face of the outer wall at an exit, and the outward direction.
@@ -342,6 +385,279 @@ static func _add_props(area: Area, layout: AreaLayout) -> void:
 				clock.area = area
 				clock.seconds = prop["start_seconds"]
 				node.add_child(clock)
+			"generator":
+				_add_generator(node, prop)
+			"switchgear_cabinet":
+				node.add_child(_static_box(Vector3(0.8, 2.0, 0.6), Color(0.42, 0.44, 0.42), Vector3(0.0, 1.0, 0.0)))
+				var handle := _box(Vector3(0.06, 0.25, 0.06), Color(0.1, 0.1, 0.1))
+				handle.position = Vector3(0.26, 1.1, 0.33)
+				node.add_child(handle)
+			"power_terminal", "environmental_terminal":
+				var terminal := Terminal.new()
+				terminal.name = prop["kind"].to_pascal_case()
+				terminal.designation = prop["kind"].replace("_", " ").to_upper()
+				terminal.startup_lines = prop["lines"]
+				node.add_child(terminal)
+				area.terminals.append(terminal)
+			"air_handling_unit":
+				_add_air_handling_unit(area, node, prop)
+			"chiller":
+				_add_chiller(node, prop)
+			"selector_valve":
+				_add_selector_valve(node, prop)
+			"zone_panel":
+				_add_zone_panel(area, node, prop)
+			"hiss":
+				_add_sound(node, _hiss_stream(), 3.0, 18.0, -22.0)
+
+
+## A generating set on its plinth, built from boxes and cylinders: engine, radiator at the back,
+## alternator at the front, exhaust rising to the ceiling and a control cabinet on the floor before
+## it (local +Z). The status lamps are on the station supply, not the area's circuit. A running
+## set drones.
+static func _add_generator(node: Node3D, prop: Dictionary) -> void:
+	var hazard := _box(Vector3(2.9, 0.01, 5.9), AreaLayout.HAZARD_YELLOW)
+	hazard.position.y = 0.005
+	node.add_child(hazard)
+	node.add_child(_static_box(Vector3(2.6, 0.3, 5.6), Color(0.5, 0.5, 0.48), Vector3(0.0, 0.15, 0.0)))
+	node.add_child(_static_box(Vector3(1.6, 1.8, 3.2), Color(0.24, 0.31, 0.29), Vector3(0.0, 1.2, -0.8)))
+	node.add_child(_static_box(Vector3(2.0, 2.2, 0.4), Color(0.18, 0.18, 0.18), Vector3(0.0, 1.4, -2.6)))
+	var alternator := _static_cylinder(0.8, 1.6, Color(0.3, 0.33, 0.36))
+	alternator.position = Vector3(0.0, 1.15, 1.6)
+	alternator.rotation.x = PI / 2.0
+	node.add_child(alternator)
+	var rise: float = prop["ceiling"] - 2.1
+	var exhaust := _static_cylinder(0.2, rise, Color(0.35, 0.33, 0.3))
+	exhaust.position = Vector3(0.0, 2.1 + rise * 0.5, -1.4)
+	node.add_child(exhaust)
+	node.add_child(_static_box(Vector3(0.8, 1.8, 0.5), Color(0.42, 0.44, 0.42), Vector3(0.0, 0.9, 3.4)))
+	var running: bool = prop["running"]
+	# RUN, STANDBY, TRIP.
+	var states := [[Color(0.1, 0.9, 0.2), running], [Color(0.95, 0.6, 0.1), not running], [Color(0.9, 0.1, 0.05), false]]
+	for i in states.size():
+		var colour: Color = states[i][0]
+		var lit: bool = states[i][1]
+		var lamp := _box(Vector3(0.08, 0.08, 0.02), colour if lit else colour.darkened(0.8), 3.0 if lit else 0.0)
+		lamp.position = Vector3(-0.2 + 0.2 * i, 1.45, 3.66)
+		node.add_child(lamp)
+	if running:
+		# Each set starts at its own point in the loop, so two sets do not sound as one.
+		_add_sound(node, _drone_stream(), 8.0, 70.0, -4.0, prop["number"] * 0.37)
+
+
+## A selector valve on the valve wall (local +Z is out from the wall, whose face is 0.25 m behind
+## the origin): fed from the header above, its distribution pipe rising and leaving through the wall.
+static func _add_selector_valve(node: Node3D, prop: Dictionary) -> void:
+	var header: float = prop["header"]
+	var outlet_top: float = prop["ceiling"] - 0.3
+	var grey := AreaLayout.PIPE_GREY
+	for part in [
+		[Vector3(0.08, header - 1.6, 0.08), grey, Vector3(0.0, (1.6 + header) * 0.5, 0.05)],
+		[Vector3(0.22, 0.28, 0.22), Color(0.55, 0.48, 0.28), Vector3(0.0, 1.5, 0.05)],
+		[Vector3(0.36, 0.04, 0.04), Color(0.1, 0.1, 0.1), Vector3(0.16, 1.52, 0.2)],
+		[Vector3(0.08, outlet_top - 1.5, 0.08), grey, Vector3(0.2, (1.5 + outlet_top) * 0.5, 0.05)],
+		[Vector3(0.08, 0.08, 0.32), grey, Vector3(0.2, outlet_top, -0.1)],
+		[Vector3(0.14, 0.06, 0.08), grey, Vector3(0.1, 1.5, 0.05)],
+	]:
+		var box := _box(part[0], part[1])
+		box.position = part[2]
+		node.add_child(box)
+
+
+## The zone panel on the wall (local +Z out from it): a row per zone, with a lamp for armed (lit)
+## and one for released, on the area's circuit. Indication only.
+static func _add_zone_panel(area: Area, node: Node3D, prop: Dictionary) -> void:
+	var rows: Array = prop["rows"]
+	var glyph := 0.045
+	var lettering := Sign.make("\n".join(rows), glyph, Color(0.9, 0.9, 0.85), Color(0.12, 0.12, 0.12))
+	var face: Vector2 = lettering.mesh.size
+	var height := face.y + 0.3
+	var centre := 1.55
+	var panel := _box(Vector3(face.x + 0.45, height, 0.08), Color(0.3, 0.31, 0.3))
+	panel.position = Vector3(0.0, centre, 0.04)
+	node.add_child(panel)
+	lettering.position = Vector3(0.1, centre - 0.05, 0.081)
+	node.add_child(lettering)
+	var title := Sign.make("ZONE PANEL      ARMED RELEASED", 0.03, Color(0.9, 0.9, 0.85), Color(0.3, 0.31, 0.3))
+	title.position = Vector3(0.0, centre + height * 0.5 - 0.08, 0.081)
+	node.add_child(title)
+	var top := centre - 0.05 + face.y * 0.5
+	for i in rows.size():
+		var y := top - glyph * (i + 0.5)
+		var armed := _powered_box(area, Vector3(0.025, 0.025, 0.01), Color(0.1, 0.9, 0.2), 3.0)
+		armed.position = Vector3(-face.x * 0.5 - 0.09, y, 0.085)
+		node.add_child(armed)
+		var released := _box(Vector3(0.025, 0.025, 0.01), Color(0.9, 0.1, 0.05).darkened(0.8))
+		released.position = Vector3(-face.x * 0.5 - 0.04, y, 0.085)
+		node.add_child(released)
+
+
+## Carbon dioxide cylinders, instanced: red bodies on their bank plinths, grey valve heads.
+static func _add_cylinders(area: Area, layout: AreaLayout) -> void:
+	if layout.cylinders.is_empty():
+		return
+	var parts := [[AreaLayout.CYLINDER_RADIUS, AreaLayout.CYLINDER_HEIGHT, Color(0.72, 0.08, 0.06), AreaLayout.BANK_PLINTH + AreaLayout.CYLINDER_HEIGHT * 0.5],
+		[0.045, 0.14, Color(0.5, 0.5, 0.48), AreaLayout.BANK_PLINTH + AreaLayout.CYLINDER_HEIGHT + 0.07]]
+	for part in parts:
+		var mesh := CylinderMesh.new()
+		mesh.top_radius = part[0]
+		mesh.bottom_radius = part[0]
+		mesh.height = part[1]
+		mesh.radial_segments = 12
+		var material := StandardMaterial3D.new()
+		material.albedo_color = part[2]
+		material.roughness = 0.4
+		mesh.material = material
+		area.add_child(_instanced(mesh, layout.cylinders, Transform3D(Basis(), Vector3.UP * part[3])))
+
+
+static func _add_sound(node: Node3D, stream: AudioStream, unit_size: float, max_distance: float, volume_db: float, offset := 0.0) -> AudioStreamPlayer3D:
+	var player := AudioStreamPlayer3D.new()
+	player.stream = stream
+	player.unit_size = unit_size
+	player.max_distance = max_distance
+	player.volume_db = volume_db
+	player.ready.connect(func() -> void: player.play(offset))
+	node.add_child(player)
+	return player
+
+
+## An air handling unit the size of a shipping container, lying along local Z on a plinth, with
+## access panels down its sides, its duct rising from the -Z end into the main duct, and its
+## fans droning while the area has power.
+static func _add_air_handling_unit(area: Area, node: Node3D, prop: Dictionary) -> void:
+	var size := AreaLayout.AHU_SIZE
+	var plinth := AreaLayout.AHU_PLINTH
+	var casing := Color(0.45, 0.5, 0.55)
+	node.add_child(_static_box(Vector3(size.x + 0.2, plinth, size.z + 0.2), Color(0.5, 0.5, 0.48), Vector3(0.0, plinth * 0.5, 0.0)))
+	node.add_child(_static_box(size, casing, Vector3(0.0, plinth + size.y * 0.5, 0.0)))
+	for side in [1.0, -1.0]:
+		for i in 5:
+			var panel := _box(Vector3(0.02, 1.9, 1.6), casing.darkened(0.25))
+			panel.position = Vector3(side * (size.x * 0.5 + 0.01), plinth + 1.1, -size.z * 0.5 + 1.4 + i * 2.4)
+			node.add_child(panel)
+	var top := plinth + size.y
+	var rise: float = prop["ceiling"] - top
+	var riser := _box(Vector3(1.4, rise, 1.4), Color(0.6, 0.62, 0.62))
+	riser.position = Vector3(0.0, top + rise * 0.5, -size.z * 0.5 + 0.9)
+	node.add_child(riser)
+	area.sounds.append(_add_sound(node, _fan_stream(), 6.0, 45.0, -6.0, prop["number"] * 0.53))
+
+
+## A chiller with fans on its top and chilled-water pipes rising to the ceiling, and its pump
+## on a skid at the +Z end, piped into it.
+static func _add_chiller(node: Node3D, prop: Dictionary) -> void:
+	var size := AreaLayout.CHILLER_SIZE
+	node.add_child(_static_box(size, Color(0.5, 0.52, 0.5), Vector3(0.0, size.y * 0.5, 0.0)))
+	for z in [-1.0, 1.0]:
+		var fan := _static_cylinder(0.7, 0.12, Color(0.15, 0.15, 0.15))
+		fan.position = Vector3(0.0, size.y + 0.06, z)
+		node.add_child(fan)
+	var rise: float = prop["ceiling"] - size.y
+	for x in [-0.5, 0.5]:
+		var pipe := _static_cylinder(0.12, rise, Color(0.85, 0.85, 0.82))
+		pipe.position = Vector3(x, size.y + rise * 0.5, -size.z * 0.5 + 0.3)
+		node.add_child(pipe)
+	var pump_z := size.z * 0.5 + 0.8
+	node.add_child(_static_box(Vector3(0.8, 0.2, 1.2), Color(0.3, 0.3, 0.3), Vector3(0.0, 0.1, pump_z)))
+	var motor := _static_cylinder(0.25, 0.6, Color(0.2, 0.3, 0.5))
+	motor.position = Vector3(0.0, 0.5, pump_z + 0.25)
+	motor.rotation.x = PI / 2.0
+	node.add_child(motor)
+	var casing := _static_cylinder(0.3, 0.3, Color(0.2, 0.3, 0.5))
+	casing.position = Vector3(0.0, 0.5, pump_z - 0.3)
+	casing.rotation.x = PI / 2.0
+	node.add_child(casing)
+	var feed := _box(Vector3(0.14, 0.14, 0.7), Color(0.85, 0.85, 0.82))
+	feed.position = Vector3(0.0, 0.5, size.z * 0.5 + 0.1)
+	node.add_child(feed)
+
+
+static var _drone: AudioStreamWAV = null
+static var _hiss: AudioStreamWAV = null
+static var _fan: AudioStreamWAV = null
+
+
+## The drone of fans: a broad roar of moving air with a faint blade-passing tone.
+static func _fan_stream() -> AudioStreamWAV:
+	if _fan == null:
+		var noise := RandomNumberGenerator.new()
+		noise.seed = 3
+		var roar := [0.0]
+		_fan = _synthesise(func(t: float) -> float:
+			roar[0] = lerpf(roar[0], noise.randf_range(-1.0, 1.0), 0.12)
+			return 0.9 * roar[0] + 0.08 * sin(TAU * 120.0 * t) + 0.05 * sin(TAU * 240.0 * t))
+	return _fan
+
+
+## The drone of a running generating set, synthesised once: the 25 Hz shaft, 50 Hz and its
+## harmonics from the alternator, and a low rumble. Whole-number frequencies over a two-second
+## loop, so the loop joins without a click.
+## ponytail: one fixed sound; make it rise with load once the plant carries load.
+static func _drone_stream() -> AudioStreamWAV:
+	if _drone == null:
+		var noise := RandomNumberGenerator.new()
+		noise.seed = 1
+		var rumble := [0.0]
+		_drone = _synthesise(func(t: float) -> float:
+			rumble[0] = lerpf(rumble[0], noise.randf_range(-1.0, 1.0), 0.05)
+			return 0.6 * (0.3 * sin(TAU * 25.0 * t) + 0.3 * sin(TAU * 50.0 * t) + 0.18 * sin(TAU * 100.0 * t)
+				+ 0.08 * sin(TAU * 150.0 * t) + 0.04 * sin(TAU * 300.0 * t) + 0.5 * rumble[0]))
+	return _drone
+
+
+## The faint hiss of gas plant: white noise with the lowest part taken out.
+static func _hiss_stream() -> AudioStreamWAV:
+	if _hiss == null:
+		var noise := RandomNumberGenerator.new()
+		noise.seed = 2
+		var low := [0.0]
+		_hiss = _synthesise(func(_t: float) -> float:
+			var white := noise.randf_range(-1.0, 1.0)
+			low[0] = lerpf(low[0], white, 0.1)
+			return 0.5 * (white - low[0]))
+	return _hiss
+
+
+## A two-second looping sound, one sample of the function (time in seconds -> -1 to 1) at a time.
+static func _synthesise(sample: Callable) -> AudioStreamWAV:
+	var rate := 22050
+	var samples := rate * 2
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	for i in samples:
+		data.encode_s16(i * 2, int(clampf(sample.call(float(i) / rate), -1.0, 1.0) * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.stereo = false
+	stream.data = data
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = samples
+	return stream
+
+
+## A cylinder with collision, its axis vertical.
+static func _static_cylinder(radius: float, height: float, colour: Color) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	var material := StandardMaterial3D.new()
+	material.albedo_color = colour
+	mesh.material = material
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	body.add_child(instance)
+	var shape := CollisionShape3D.new()
+	var cylinder := CylinderShape3D.new()
+	cylinder.radius = radius
+	cylinder.height = height
+	shape.shape = cylinder
+	body.add_child(shape)
+	return body
 
 
 ## A box with collision.

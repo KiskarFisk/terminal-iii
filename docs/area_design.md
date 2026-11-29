@@ -200,7 +200,9 @@ Generation is physical. The plant holds several generator units, of which only s
 | Visibility | Each unit has status lamps, and a running unit drones; the state of the plant can be seen and heard before reaching the terminal, and heard from neighbouring areas |
 | Trips | A unit tripping off line is the in-world cause of the storyteller's power outages (design specification §2.5) |
 | Source | Unstated. Fuel or any other input is not tracked |
-| Station supply | The plant room itself is always powered. The separate supply that makes this so is not shown |
+| Station supply | The plant room itself is always powered. The separate supply that makes this so is not shown. The plant room therefore has no breaker box |
+| Units | Four to six, by seed; two running at the start |
+| Power terminal | A working terminal. Until power chains exist it shows the plant's status (each unit running or stopped) when it starts, and nothing can yet be started from it |
 
 ### 4.3 Layout
 
@@ -212,6 +214,8 @@ One layout only, made of three parts:
 | Switchgear room | A long room lined on both sides with distribution cabinets, one per circuit, each labelled with the areas it feeds |
 | Control room | A small room holding the power terminal |
 
+As built: the switchgear room and control room form a band 7.5 m deep along one long side, under a slab at 3 m; each opens into the hall, and they open into each other. The hall rises to 8 m. The units stand across the hall in a row, their control cabinets (RUN, STANDBY and TRIP lamps) facing a 3.5 m walkway along the band. Until circuits are designed, each other area of the building has a circuit of its own; where there are more areas than cabinets, a cabinet feeds several, and cabinets left over are marked SPARE.
+
 ### 4.4 Character
 
 | Subject | Treatment |
@@ -219,7 +223,7 @@ One layout only, made of three parts:
 | Floor | Grey painted concrete with yellow walkway and hazard lines |
 | Light | High-bay lamps hanging from the ceiling, in the cold blue-green of mercury-vapour lamps, distinct from the fluorescent light elsewhere |
 | Overhead | Cable trays and pipework: the principal place for cable runs |
-| Sound | The generators' drone, rising with load, and silence when they are stopped |
+| Sound | The generators' drone, rising with load, and silence when they are stopped. Built so far: one fixed drone per running unit, synthesised (shaft, mains hum and harmonics, rumble), audible to about 70 m; rising with load comes with power chains |
 
 ### 4.5 Contents
 
@@ -360,6 +364,15 @@ As on real CO₂ systems, a discharge is preceded by a pre-discharge alarm in th
 | Zone panel | A lamp per zone showing its state (armed, released). Indication only, not a terminal |
 | Pipework | Distribution pipes leaving through the walls toward the zones |
 
+As built: one room, 3.5 m high. The selector valves stand along one long wall, fed from a header pipe at 2.8 m; each valve's distribution pipe rises and leaves through the wall, and its label (zone number, areas and levels) is on the wall below it. The cylinders stand in banks of ten across and two deep, on a plinth with a strap, in rows across the rest of the floor; each row's manifold rises at its end and joins the header. The zone panel is on a short wall, and a yellow WARNING / CARBON DIOXIDE board beside each doorway.
+
+| Subject | Rule |
+|---|---|
+| Districts | Until districts are defined, each plant protects the areas nearer to it than to any other plant (a storey counting as four cells) |
+| Protected areas | Every area except stair cores, service tunnels and the fire suppression plants themselves |
+| Zones | One per protected area; where there are more zones than room for valves along the wall, a valve serves several |
+| State at the start | Every zone armed; none released |
+
 ### 8.4 Character
 
 | Subject | Treatment |
@@ -395,6 +408,8 @@ A purge is physical:
 |---|---|
 | Plant hall | Air handling units the size of shipping containers, ducts rising into the ceiling, chillers and pumps |
 | Control booth | A small room holding the environmental terminal |
+
+As built: one hall, 4.2 m high, with the booth (6.25 × 3.75 m) walled off in one corner and opening into it. Two to four air handling units (12.2 × 2.44 × 2.59 m, on plinths, access panels down their sides) lie along the long axis at the far end, each with a duct rising into a main duct across the hall; a painted walkway runs along their ends. Up to three chillers, each with its pump on a skid and chilled-water pipes rising to the ceiling, stand beside the booth. Until the gas hazard exists, the environmental terminal starts up showing every area normal (CO₂ 0.04 percent), each air handling unit running, and no purge in progress; nothing can yet be controlled from it. The fans drone while the climate plant has power and fall silent when its breaker is off.
 
 ### 9.4 Character
 
