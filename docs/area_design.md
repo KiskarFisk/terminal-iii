@@ -510,7 +510,7 @@ Tapes are physical objects. Each cartridge stands on a shelf labelled with its v
 
 Cold and still: the hum of the air handling, even dim light, and every cartridge alike.
 
-As built: the vault holds rows of double-sided steel shelving, each row labelled at its end with its number and the range of volumes it holds (tens of thousands of cartridges in all). The reading station at the far end holds three tape drives and the media terminal, which starts up reporting the drives ready and no volume mounted. The vault door is for now the ordinary sliding door, locked; a heavy vault door is to follow.
+As built: the vault holds rows of double-sided steel shelving, each row labelled at its end with its number and the range of volumes it holds (tens of thousands of cartridges in all), with a line of tubes down every aisle so no row stands in shadow. The reading station at the far end holds three tape drives and the media terminal, which starts up reporting the drives ready and no volume mounted. The vault door is for now the ordinary sliding door, locked; a heavy vault door is to follow.
 
 ## 14. Battery and switchgear rooms
 

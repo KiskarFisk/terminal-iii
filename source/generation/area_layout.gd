@@ -2107,7 +2107,19 @@ func _furnish_media_vault() -> void:
 			_lamp(wall_at + inward * 0.856, across + 0.25, 1.3, facing, LAMP_GREEN)
 	_place_terminal("MEDIA TERMINAL", ["TAPE DRIVES READY", "NO VOLUME MOUNTED", "", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""],
 		[[wall_at + inward * 0.45, mid, facing], [wall_at + inward * 0.45, mid + 3.0, facing]])
-	_fixture_grid(0.75)
+	# Tubes run down every aisle, so the 2.2 m shelving shades no row; the station has rows 3 m apart.
+	var rows := _spread(s + 1.2, across_end - 1.2, 2.2)
+	var lit: Array = [[vault, []], [station, _spread(s + 0.5, across_end - 0.5, 3.0)]]
+	if not rows.is_empty():
+		for i in rows.size() + 1:
+			lit[0][1].append(rows[0] - 1.1 + i * 2.2)
+	for room: Array in lit:
+		var along: float = room[0][0] + 1.5
+		while along < room[0][1] - 0.5:
+			for across: float in room[1]:
+				if is_open(_cell_at(along, across)):
+					fixtures.append({"position": _at(along, across), "energy": 0.6})
+			along += 3.0
 	_sound("fan", false, -28.0)
 
 

@@ -38,6 +38,7 @@ func _ready() -> void:
 	development_console = DevelopmentConsole.new()
 	development_console.player = player
 	development_console.building_seed = building_seed
+	development_console.environment = environment
 	add_child(development_console)
 
 

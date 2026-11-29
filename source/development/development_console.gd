@@ -8,6 +8,7 @@ const HISTORY_LIMIT := 50
 
 var player: Player
 var building_seed: int
+var environment: Environment
 ## NAME -> {"handler": Callable, "syntax": String, "summary": String}
 var commands: Dictionary = {}
 
@@ -23,6 +24,7 @@ func _ready() -> void:
 	_register("HELP", _command_help, "HELP", "LIST COMMANDS")
 	_register("NOCLIP", _command_noclip, "NOCLIP [ON|OFF]", "TOGGLE NO-CLIP MOVEMENT: NO COLLISION OR GRAVITY; SPACE RISES, CTRL DESCENDS")
 	_register("SEED", _command_seed, "SEED [N|RANDOM]", "DISPLAY THE BUILDING SEED, OR GENERATE THE BUILDING AGAIN FROM SEED N OR A RANDOM SEED")
+	_register("FOG", _command_fog, "FOG [ON|OFF]", "TOGGLE THE FOG THROUGHOUT THE BUILDING")
 
 	_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_panel.custom_minimum_size = Vector2(0, 360)
@@ -139,3 +141,13 @@ func _command_seed(arguments: PackedStringArray) -> String:
 	player.input_blocked = false
 	get_tree().reload_current_scene.call_deferred()
 	return "GENERATING BUILDING FROM SEED %d" % Engine.get_meta("building_seed")
+
+
+func _command_fog(arguments: PackedStringArray) -> String:
+	if arguments.is_empty():
+		environment.volumetric_fog_enabled = not environment.volumetric_fog_enabled
+	elif arguments[0].to_upper() in ["ON", "OFF"]:
+		environment.volumetric_fog_enabled = arguments[0].to_upper() == "ON"
+	else:
+		return "SYNTAX: " + commands["FOG"]["syntax"]
+	return "FOG " + ("ON" if environment.volumetric_fog_enabled else "OFF")
