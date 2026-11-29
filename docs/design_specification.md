@@ -148,7 +148,7 @@ The building has a power system.
 | Breaker boxes | Every area has one |
 | Supply | Limited: there is only enough power for some of the areas at once |
 | Daisy chains | Some areas are chained together: a downstream area's breaker is fed through an upstream area, so it can be powered only while the upstream area is |
-| Breakers | Switched on and off in person at the area's breaker box. Turning on power to more areas is a principal means of reaching more of the building. Because supply is limited, switching areas off to free power for others is necessary at points. The player cannot lock themselves out: an area's breaker is inside that area, so the player is always beside it when switching it off and can switch it back on, and any route walked afterwards was walked without that power and can be walked back |
+| Breakers | Each breaker box has one switch for the whole area, operated in person with E. Switching it off cuts every powered thing in the area at once: fixtures, indicator lamps, terminals (a terminal restarts from a cleared screen when power returns). Turning on power to more areas is a principal means of reaching more of the building. Because supply is limited, switching areas off to free power for others is necessary at points. The player cannot lock themselves out: an area's breaker is inside that area, so the player is always beside it when switching it off and can switch it back on, and any route walked afterwards was walked without that power and can be walked back |
 | Power terminal | Shows power draw and manages power generation (§4.2); it does not switch breakers |
 
 The seed determines the chains and the supply.
@@ -158,6 +158,8 @@ An unpowered area loses:
 | System | Unpowered |
 |---|---|
 | Lighting | Off; the area is dark (§5.1) |
+| Indicator lamps | Off, including the breaker box's own lamp |
+| Terminals | Screen and glow off; console stops; restarts when power returns |
 | Powered doors | Stay closed but are not locked; the player can open them by hand |
 | Lifts | Stop working |
 
@@ -357,7 +359,7 @@ Lighting is a principal part of the presentation and varies per area. Some areas
 |---|---|
 | Lit | Regular fluorescent strips |
 | Failing | Strips flicker, are dead or are widely spaced; pools of light with darkness between |
-| Dark | No working fixtures; the only light comes from sources within the area (§5.1.1) or carried by the player |
+| Dark | No working fixtures; the only light comes from sources within the area (§5.1.1) |
 
 Ambient light is zero in the environment, so darkness is real: a surface with no light reaching it is black, and global illumination only carries light that a fixture actually emits.
 
@@ -369,7 +371,7 @@ Ambient light is zero in the environment, so darkness is real: a surface with no
 | Emergency fixtures | Dim, sparse lights, such as exit signs |
 | Light through connections | Light from a lit neighbouring area through a doorway |
 
-Whether the player carries a light, and whether darkness has any effect beyond visibility, are open (§7).
+The player carries no light. Nothing lights a dark area but what is in it. Whether darkness has any effect beyond visibility is open (§7).
 
 ### 5.2 Area character
 
@@ -384,6 +386,8 @@ terminal-iii/
   project.godot
   source/
     main.tscn, main.gd          entry point; seed (`-- --seed=N`), environment, first area, player
+    building/
+      area.gd                   Area: one area at run time; its power circuit (breaker box)
     generation/
       area_layout.gd            AreaLayout: one area's cells from a seed (plain data)
       area_builder.gd           AreaBuilder: mesh, collision, fixtures, exits, breaker box, terminal placeholder
@@ -435,7 +439,7 @@ terminal-iii/
 | 12 | Saving |
 | 13 | Areas: what distinguishes them; which areas must be on a different level |
 | 14 | Connections: proportions of each type; number of levels |
-| 15 | Lighting: whether the player carries a light; effects of darkness beyond visibility; proportion of dark areas |
+| 15 | Lighting: effects of darkness beyond visibility; proportion of dark areas |
 | 16 | Wayfinding: how many areas have signs or strips; whether strips glow in dark areas; destination names |
 | 17 | Power: supply size; what managing generation involves at the power terminal |
 | 18 | Storyteller: tension model; warning signs; whether its choices are seeded |

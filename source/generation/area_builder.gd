@@ -8,8 +8,8 @@ const SURFACE_SHADER := preload("res://source/rendering/building_surface.gdshade
 const FIXTURE_COLOUR := Color(0.92, 0.96, 1.0)
 
 
-static func build(layout: AreaLayout) -> Node3D:
-	var area := Node3D.new()
+static func build(layout: AreaLayout) -> Area:
+	var area := Area.new()
 	area.name = "Area"
 	var mesh := _build_mesh(layout)
 	var mesh_instance := MeshInstance3D.new()
@@ -100,19 +100,33 @@ static func _box(size: Vector3, colour: Color, emission := 0.0) -> MeshInstance3
 		material.emission_enabled = true
 		material.emission = colour
 		material.emission_energy_multiplier = emission
+		material.set_meta("energy", emission)
 	box.material = material
 	var instance := MeshInstance3D.new()
 	instance.mesh = box
 	return instance
 
 
-## One fluorescent strip at every node centre (corridor junctions and rooms).
-static func _add_fixtures(area: Node3D, layout: AreaLayout) -> void:
+## A box whose glow belongs to the area's circuit and goes dark without power.
+## It is kept out of global illumination: SDFGI stores emissive surfaces once and does
+## not see the glow change, so a switched-off fixture would go on lighting the walls.
+## The fixture's light, which SDFGI does follow, carries its contribution instead.
+static func _powered_box(area: Area, size: Vector3, colour: Color, emission: float) -> MeshInstance3D:
+	var box := _box(size, colour, emission)
+	box.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	area.lamp_materials.append(box.mesh.material)
+	return box
+
+
+## One fluorescent strip at every open node centre (corridor junctions and rooms).
+static func _add_fixtures(area: Area, layout: AreaLayout) -> void:
 	var h := layout.ceiling_height
 	for z in layout.node_count.y:
 		for x in layout.node_count.x:
+			if not layout.is_node_open(Vector2i(x, z)):
+				continue
 			var centre := layout.node_centre(Vector2i(x, z))
-			var strip := _box(Vector3(1.2, 0.05, 0.15), FIXTURE_COLOUR, 3.4)
+			var strip := _powered_box(area, Vector3(1.2, 0.05, 0.15), FIXTURE_COLOUR, 3.4)
 			strip.position = centre + Vector3(0.0, h - 0.025, 0.0)
 			strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			area.add_child(strip)
@@ -128,6 +142,7 @@ static func _add_fixtures(area: Node3D, layout: AreaLayout) -> void:
 			light.distance_fade_begin = 22.0
 			light.distance_fade_length = 6.0
 			area.add_child(light)
+			area.lights.append(light)
 
 
 ## Position on the inside face of the border wall at an exit, and the
@@ -143,7 +158,7 @@ static func _face_wall(node: Node3D, outward: Vector3) -> void:
 	node.rotation.y = atan2(outward.x, outward.z)
 
 
-static func _add_exit(area: Node3D, layout: AreaLayout, exit: Dictionary) -> void:
+static func _add_exit(area: Area, layout: AreaLayout, exit: Dictionary) -> void:
 	var placement := _exit_wall_point(layout, exit)
 	var point: Vector3 = placement[0]
 	var outward: Vector3 = placement[1]
@@ -153,32 +168,49 @@ static func _add_exit(area: Node3D, layout: AreaLayout, exit: Dictionary) -> voi
 	area.add_child(door)
 
 	var locked: bool = exit["kind"] == AreaLayout.ExitKind.LOCKED_DOOR
-	var indicator := _box(Vector3(0.12, 0.06, 0.03), Color(0.9, 0.1, 0.05) if locked else Color(0.1, 0.9, 0.2), 3.0)
+	var indicator := _powered_box(area, Vector3(0.12, 0.06, 0.03), Color(0.9, 0.1, 0.05) if locked else Color(0.1, 0.9, 0.2), 3.0)
 	indicator.position = point - outward * 0.015 + Vector3(0.0, 2.25, 0.0)
 	_face_wall(indicator, outward)
 	area.add_child(indicator)
 
 
-static func _add_breaker_box(area: Node3D, layout: AreaLayout, beside_exit: Dictionary) -> void:
+## The breaker box: a cabinet on the wall beside the doorway, with one handle (up is on)
+## and a lamp showing whether the circuit is live. Local -Z faces into the area.
+static func _add_breaker_box(area: Area, layout: AreaLayout, beside_exit: Dictionary) -> void:
 	var placement := _exit_wall_point(layout, beside_exit)
 	var point: Vector3 = placement[0]
 	var outward: Vector3 = placement[1]
 	var right := outward.cross(Vector3.UP)
-	var cabinet := _box(Vector3(0.35, 0.5, 0.12), Color(0.45, 0.46, 0.44))
-	cabinet.position = point + right * 0.85 - outward * 0.06 + Vector3(0.0, 1.4, 0.0)
-	_face_wall(cabinet, outward)
-	area.add_child(cabinet)
+	var breaker_box := Node3D.new()
+	breaker_box.name = "BreakerBox"
+	breaker_box.position = point + right * 0.85 - outward * 0.06 + Vector3(0.0, 1.4, 0.0)
+	_face_wall(breaker_box, outward)
+	area.add_child(breaker_box)
 
-	var lamp := _box(Vector3(0.03, 0.03, 0.02), Color(0.1, 0.9, 0.2), 3.0)
-	lamp.position = cabinet.position - outward * 0.07 + Vector3(0.1, 0.18, 0.0).rotated(Vector3.UP, cabinet.rotation.y)
-	_face_wall(lamp, outward)
-	area.add_child(lamp)
+	breaker_box.add_child(_box(Vector3(0.35, 0.5, 0.12), Color(0.45, 0.46, 0.44)))
+	var handle := _box(Vector3(0.05, 0.1, 0.05), Color(0.12, 0.12, 0.12))
+	handle.position = Vector3(-0.05, Area.HANDLE_ON_Y, -0.085)
+	breaker_box.add_child(handle)
+	area.breaker_handle = handle
+	var lamp := _powered_box(area, Vector3(0.03, 0.03, 0.02), Color(0.1, 0.9, 0.2), 3.0)
+	lamp.position = Vector3(0.1, 0.18, -0.07)
+	breaker_box.add_child(lamp)
+
+	var body := StaticBody3D.new()
+	body.set_meta("breaker_box", area)
+	var shape := CollisionShape3D.new()
+	var box_shape := BoxShape3D.new()
+	box_shape.size = Vector3(0.35, 0.5, 0.16)
+	shape.shape = box_shape
+	body.add_child(shape)
+	breaker_box.add_child(body)
 
 
 ## The base terminal stands at the centre of the central room, screen facing +Z.
-static func _add_base_terminal(area: Node3D, layout: AreaLayout) -> void:
+static func _add_base_terminal(area: Area, layout: AreaLayout) -> void:
 	var terminal := Terminal.new()
 	terminal.name = "BaseTerminal"
 	terminal.designation = "BASE TERMINAL"
 	terminal.position = layout.node_centre(layout.central_node())
 	area.add_child(terminal)
+	area.terminals.append(terminal)

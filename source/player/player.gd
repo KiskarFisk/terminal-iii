@@ -2,8 +2,8 @@ class_name Player
 extends CharacterBody3D
 ## First-person controller: walk (W A S D), run (Shift), crouch (Ctrl or C),
 ## mouse look. Escape releases the pointer; a click captures it again.
-## E at a terminal locks the view to its screen and sends the keyboard to its
-## console; Escape returns to walking.
+## E at a breaker box switches the area's power. E at a powered terminal locks the
+## view to its screen and sends the keyboard to its console; Escape returns to walking.
 
 const WALK_SPEED := 1.6
 const RUN_SPEED := 3.4
@@ -22,9 +22,21 @@ const BOB_SETTLE_RATE := 8.0
 const INTERACTION_REACH := 2.0
 const VIEW_TRANSITION_SECONDS := 0.45
 
+## No-clip (development): no collision or gravity; flies along the view direction.
+## Space rises, Ctrl or C descends, Shift is faster.
+const NOCLIP_SPEED := 4.0
+const NOCLIP_FAST_SPEED := 12.0
+
 var camera := Camera3D.new()
 ## The terminal in use, or null while walking.
 var terminal: Terminal = null
+## Set while the development console is open: the player ignores the keyboard and mouse.
+var input_blocked := false
+var noclip := false:
+	set(value):
+		noclip = value
+		_collision.disabled = value
+		velocity = Vector3.ZERO
 var _capsule := CapsuleShape3D.new()
 var _collision := CollisionShape3D.new()
 var _height := STANDING_HEIGHT
@@ -45,6 +57,8 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if input_blocked:
+		return
 	if terminal != null:
 		if event is InputEventKey and event.pressed:
 			if event.physical_keycode == KEY_ESCAPE:
@@ -62,20 +76,25 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.physical_keycode == KEY_ESCAPE:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		elif event.physical_keycode == KEY_E:
-			var target := _terminal_in_view()
-			if target != null:
-				enter_terminal(target)
+			_interact()
 	elif event is InputEventMouseButton and event.pressed:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
-func _terminal_in_view() -> Terminal:
+## Uses whatever the player faces within reach: a terminal (when powered) or a breaker box.
+func _interact() -> void:
 	var origin := camera.global_position
 	var query := PhysicsRayQueryParameters3D.create(origin, origin - camera.global_basis.z * INTERACTION_REACH, 0xFFFFFFFF, [get_rid()])
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	if hit.is_empty() or not hit["collider"].has_meta("terminal"):
-		return null
-	return hit["collider"].get_meta("terminal")
+	if hit.is_empty():
+		return
+	var collider: Object = hit["collider"]
+	if collider.has_meta("terminal"):
+		var target: Terminal = collider.get_meta("terminal")
+		if target.powered:
+			enter_terminal(target)
+	elif collider.has_meta("breaker_box"):
+		collider.get_meta("breaker_box").toggle_power()
 
 
 func enter_terminal(target: Terminal) -> void:
@@ -106,9 +125,12 @@ func _is_transitioning() -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	var free := terminal == null and not _is_transitioning() and not input_blocked
+	if noclip:
+		_fly(delta, free)
+		return
 	if not is_on_floor():
 		velocity += get_gravity() * delta
-	var free := terminal == null and not _is_transitioning()
 
 	var crouching := free and (Input.is_physical_key_pressed(KEY_CTRL) or Input.is_physical_key_pressed(KEY_C))
 	# ponytail: no headroom check when standing up; ceilings are never below standing height yet.
@@ -126,6 +148,18 @@ func _physics_process(delta: float) -> void:
 	velocity.z = horizontal.y
 	move_and_slide()
 	_update_view_bob(delta)
+	_apply_height()
+
+
+func _fly(delta: float, free: bool) -> void:
+	var direction := Vector3.ZERO
+	if free:
+		var key := func(code: Key) -> float: return float(Input.is_physical_key_pressed(code))
+		direction = camera.global_basis * Vector3(key.call(KEY_D) - key.call(KEY_A), 0.0, key.call(KEY_S) - key.call(KEY_W))
+		direction.y += key.call(KEY_SPACE) - maxf(key.call(KEY_CTRL), key.call(KEY_C))
+	var speed := NOCLIP_FAST_SPEED if Input.is_physical_key_pressed(KEY_SHIFT) else NOCLIP_SPEED
+	global_position += direction.normalized() * speed * delta
+	_bob_offset = Vector2.ZERO
 	_apply_height()
 
 

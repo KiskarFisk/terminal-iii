@@ -12,16 +12,22 @@ const SCREEN_CENTRE := Vector3(0.0, 0.96, 0.162)
 const VIEW_DISTANCE := 0.3
 const LIVE_DISTANCE := 12.0
 const CASING_LAYER := 2
+const SCREEN_EMISSION := 1.2
 
 var designation := "TERMINAL"
 var phosphor_name := "P39"
+## Lines printed each time the terminal starts; defaults to the designation and a ready message.
+var startup_lines: Array = []
 var console := Console.new()
 var interpreter: CommandInterpreter
+var powered := true
 
 var _screen_viewport := SubViewport.new()
 var _display := DisplayController.new()
 var _viewports: Array[Node] = []
 var _live := true
+var _screen_material := StandardMaterial3D.new()
+var _glow := OmniLight3D.new()
 
 
 func _ready() -> void:
@@ -40,6 +46,26 @@ func _ready() -> void:
 	_viewports = find_children("*", "SubViewport", true, false)
 
 	_build_model()
+	_start()
+
+
+## Without power the screen and its glow go dark and the console stops. When power
+## returns the terminal starts again from a cleared screen, as a real one would.
+func set_powered(on: bool) -> void:
+	if on == powered:
+		return
+	powered = on
+	_screen_material.emission_energy_multiplier = SCREEN_EMISSION if on else 0.0
+	_glow.visible = on
+	console.process_mode = Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
+	if on:
+		_start()
+
+
+func _start() -> void:
+	console.clear_screen()
+	var lines := startup_lines if not startup_lines.is_empty() else [designation, "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""]
+	console.print_lines(lines)
 
 
 func view_transform() -> Transform3D:
@@ -52,7 +78,7 @@ func _process(_delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
 		return
-	var live := camera.global_position.distance_to(global_position) < LIVE_DISTANCE
+	var live := powered and camera.global_position.distance_to(global_position) < LIVE_DISTANCE
 	if live == _live:
 		return
 	_live = live
@@ -86,23 +112,25 @@ func _build_model() -> void:
 
 	var screen_mesh := QuadMesh.new()
 	screen_mesh.size = Vector2(SCREEN_SIZE, SCREEN_SIZE)
-	var screen_material := StandardMaterial3D.new()
+	var screen_material := _screen_material
 	screen_material.albedo_color = Color.BLACK
 	screen_material.roughness = 0.35
 	screen_material.emission_enabled = true
 	screen_material.emission = Color.WHITE
 	screen_material.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 	screen_material.emission_texture = _screen_viewport.get_texture()
-	screen_material.emission_energy_multiplier = 1.2
+	screen_material.emission_energy_multiplier = SCREEN_EMISSION
 	screen_mesh.material = screen_material
 	var screen := MeshInstance3D.new()
 	screen.mesh = screen_mesh
 	screen.position = SCREEN_CENTRE
 	screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Out of global illumination, as with the area's fixtures: the glow light carries it.
+	screen.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	add_child(screen)
 
 	var phosphor := _phosphor_colour()
-	var glow := OmniLight3D.new()
+	var glow := _glow
 	glow.position = SCREEN_CENTRE + Vector3(0.0, 0.0, 0.5)
 	glow.light_color = phosphor
 	glow.light_energy = 0.12

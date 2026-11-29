@@ -6,6 +6,9 @@ extends Node3D
 var building_seed: int
 var player: Player
 var base_terminal: Terminal
+var area: Area
+var environment: Environment
+var development_console: DevelopmentConsole
 
 
 func _ready() -> void:
@@ -13,15 +16,18 @@ func _ready() -> void:
 	print("BUILDING SEED: %d" % building_seed)
 
 	var layout := AreaLayout.generate(building_seed)
-	var area := AreaBuilder.build(layout)
+	area = AreaBuilder.build(layout)
 	add_child(area)
 	base_terminal = area.get_node("BaseTerminal")
-	base_terminal.console.print_lines(["BASE TERMINAL", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""])
 	add_child(_create_environment())
 
 	player = Player.new()
 	player.position = layout.node_centre(layout.central_node()) + Vector3(0.0, 0.0, 2.2)
 	add_child(player)
+
+	development_console = DevelopmentConsole.new()
+	development_console.player = player
+	add_child(development_console)
 
 
 func _seed_from_arguments() -> int:
@@ -33,7 +39,7 @@ func _seed_from_arguments() -> int:
 
 ## Ambient light is zero: a surface no fixture reaches is black.
 func _create_environment() -> WorldEnvironment:
-	var environment := Environment.new()
+	environment = Environment.new()
 	environment.background_mode = Environment.BG_COLOR
 	environment.background_color = Color.BLACK
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
