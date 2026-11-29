@@ -78,7 +78,71 @@ Open: size range for each kind.
 
 Open: which kinds have cable runs; whether any kind has other fittings (machinery in plant rooms, racks in storage halls).
 
-## 2. Open questions
+## 2. Storage halls
+
+### 2.1 Hall
+
+A storage hall is a long room lined on both sides with storage terminals, with a wide aisle down the middle leaving plenty of room to walk.
+
+| Property | Value |
+|---|---|
+| Terminals | 20 on each side, 40 in all, with good space between them |
+| Uniformity | Most halls are completely identical. One or two terminals may be missing, and these gaps are the halls' only landmarks |
+| Indicative dimensions | About 3 m per terminal gives a hall about 60–70 m long; a terminal and its standing space take about 2 m on each side, and a 4–6 m aisle gives a hall about 9–10 m wide. Not fixed |
+
+### 2.2 Storage set
+
+Halls are grouped into a **storage set**, which is one area in the building plan. Within a set, halls are joined very simply by corridors on a grid:
+
+```
+   [hall]     [hall]     [hall]
+     │          │          │
+   ──┼──────────┼──────────┼──    four-way junctions, joined by side corridors
+     │          │          │
+   [hall]     [hall]     [hall]
+     │          │          │
+   ──┼──────────┼──────────┼──
+     │          │          │
+   [hall]     [hall]     [hall]
+```
+
+Each end of a hall opens into a four-way junction. Straight ahead lies the next hall in the column; to either side a corridor runs for a short distance to the next junction, which opens onto two more halls.
+
+| Property | Value |
+|---|---|
+| Halls per set | Varies by seed; about nine |
+| Connection to the building | Through the outer side corridors at the edge of the set |
+| Side corridors | Just long enough to give the next hall room |
+
+The regularity is deliberate: the player is lost not because the geometry is complicated but because every hall looks the same, so remembering which terminal holds what is the challenge. For the same reason, the base terminal's location hints matter more here; exact designations (hall and terminal number) suit this layout (design specification §4.2).
+
+### 2.2.1 Designations and signage
+
+| Subject | Marking |
+|---|---|
+| Hall | Signage in the hall gives its number |
+| Junction | Wall signs at each junction show, for each hall it opens onto, which terminals that hall holds (a range of terminal numbers) |
+| Terminal | Its number is written on the terminal itself. Numbers run on across the halls of a set (hall 1 holds terminals 1–40, hall 2 holds 41–80, and so on), so each hall holds one range |
+
+Together these let the player navigate by number: read the junction sign to find the hall holding a terminal, then walk the hall to the number.
+
+### 2.3 Sightlines and fog
+
+Hall, junction and hall lie in a straight line, so a column of halls is one long sightline. It is cut off by fog rather than by doors or offsets:
+
+- Storage sets have denser fog than other areas, set by a fog volume, so the view ends at roughly 80–100 m (a density of about 0.04, against 0.012 elsewhere).
+- With no ambient light, fog shows only where a fixture lights it: a lit column fades into haze, an unlit one into black.
+- Fixture lights in storage sets fade out at about the fog distance, not at the general 22 m, so the far end of a hall does not go dark before the fog closes it.
+- Halls beyond the fog distance are invisible and need not be built, which bounds what streaming loads at once.
+
+### 2.4 Technical consequences
+
+| Subject | Consequence |
+|---|---|
+| Terminal screens | A set holds several hundred terminals; one display pipeline each (about 5 MB of video memory) is too much. Storage terminals share a small pool of live pipelines, assigned to the terminals nearest the player; the others show a cheaper screen until approached |
+| Streaming unit | The hall, not the whole set |
+
+## 3. Open questions
 
 | # | Question |
 |---|---|
@@ -88,3 +152,5 @@ Open: which kinds have cable runs; whether any kind has other fittings (machiner
 | 4 | Fittings for each kind (§1.6) |
 | 5 | Whether some kinds start without power, or dark |
 | 6 | Which carving method each kind uses |
+| 7 | Storage halls: exact spacing and dimensions (§2) |
+| 8 | Storage halls: what a terminal far from the player shows on its screen (§2.4) |
