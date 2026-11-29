@@ -30,6 +30,7 @@ func _ready() -> void:
 	player.rotation.y = control_layout.player_yaw
 	add_child(player)
 	building.player = player
+	player.surface_at = building.surface_at
 	add_child(building)
 	building.update_now()
 	area = building.control_area()
@@ -40,6 +41,9 @@ func _ready() -> void:
 	development_console.building_seed = building_seed
 	development_console.environment = environment
 	development_console.power = building.power
+	var inventory := Inventory.new()
+	add_child(inventory)
+	building.archive.inventory = inventory
 	add_child(development_console)
 
 

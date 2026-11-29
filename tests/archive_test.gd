@@ -72,6 +72,50 @@ func _verify_seed(seed_value: int) -> void:
 			break
 	_verify(lines.any(func(l: String) -> bool: return l.begins_with(wanted) and l.ends_with("S0005")), label + ": LOCATE finds %s on S0005" % wanted)
 
+	# Every locked door and stopped unit has a serial and an encrypted file carrying it. Copy one to
+	# the duplication station, decrypt it (slowly), copy the key to the base terminal and run it.
+	var duplication: String = archive.terminals.keys().filter(func(id: String) -> bool: return id.begins_with("DUPL"))[0]
+	var serial: int = archive.locks.keys().filter(func(s: int) -> bool: return not archive.locks[s]["released"])[0]
+	var holder := ""
+	var encrypted := ""
+	for identifier: String in archive._planted:
+		for planted: Array in archive._planted[identifier]:
+			if planted[0].contains("S%05d" % serial):
+				holder = identifier
+				encrypted = planted[0]
+	_verify(archive.names(holder).has(encrypted), label + ": lock file %s on %s" % [encrypted, holder])
+	var key_size := archive.size_of(holder, encrypted)
+	_verify(archive.start_transfer(encrypted, holder, duplication, false) == "", label + ": lock file copied to the duplication station")
+	archive._process(key_size / float(Archive.NETWORK_RATE) + 0.01)
+	_verify(archive.start_decryption(encrypted, duplication) == "", label + ": decryption starts")
+	archive._process(key_size / float(Archive.DECRYPT_RATE) * 0.9)
+	var key := encrypted.trim_suffix(".ENC") + ".KEY"
+	_verify(not archive.names(duplication).has(key), label + ": decryption slow")
+	archive._process(key_size / float(Archive.DECRYPT_RATE) * 0.1 + 0.01)
+	_verify(archive.names(duplication).has(key), label + ": key written")
+	_verify(archive.start_transfer(key, duplication, "BASE", false) == "", label + ": key copied to the base terminal")
+	archive._process(key_size / float(Archive.NETWORK_RATE) + 0.01)
+	var released := []
+	archive.lock_released.connect(func(lock: Dictionary) -> void: released.append(lock))
+	_verify(archive.release(key, "BASE").begins_with("SERIAL"), label + ": key run at the base terminal")
+	_verify(archive.locks[serial]["released"] and released.size() == 1, label + ": lock released")
+	if archive.locks[serial]["kind"] == "unit":
+		_verify(power.unit(archive.locks[serial]["number"])["released"], label + ": unit released for service")
+
+	# A disk pack: taken, mounted at the base terminal, written at the drive's rate, unmounted.
+	var inventory := Inventory.new()
+	archive.inventory = inventory
+	var pack: String = archive.packs.keys()[0]
+	_verify(archive.pick_up(pack) and inventory.items.has(pack), label + ": pack taken")
+	_verify(archive.mount("BASE").begins_with("PACK"), label + ": pack mounted")
+	var on_base := archive.names("BASE")[0]
+	var base_size := archive.size_of("BASE", on_base)
+	_verify(archive.start_transfer(on_base, "BASE", pack, false) == "", label + ": copy to the pack starts")
+	archive._process(base_size / float(Archive.DISK_RATE) + 0.01)
+	_verify(archive.names(pack).has(on_base), label + ": copied at the drive's rate")
+	_verify(archive.unmount("BASE").begins_with("PACK") and inventory.items.has(pack), label + ": pack unmounted and carried")
+	inventory.free()
+
 	# A full storage terminal refuses a file bigger than its free space.
 	var big := ""
 	for name in archive.names("S0002"):

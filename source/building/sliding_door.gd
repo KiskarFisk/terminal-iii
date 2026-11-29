@@ -16,14 +16,19 @@ const MOTION_SECONDS := 0.9
 ## The door stays open at least this long, then closes when the player is this far from it.
 const HOLD_SECONDS := 2.0
 const CLEARANCE := 1.4
+## Distance from the door to the wall face on either side: each area keeps its own wall, a cell thick.
+const WALL_FACE := 1.25
 
 var locked := false
+## The serial of the lock on this door, on a plate above it (0 for a door never locked).
+var serial := 0
 var player: Node3D
 
 var _panel := StaticBody3D.new()
 var _open := false
 var _opened_at := 0.0
 var _motion: Tween = null
+var _lamp_material := StandardMaterial3D.new()
 
 
 func _ready() -> void:
@@ -44,22 +49,37 @@ func _ready() -> void:
 	_panel.set_meta("door", self)
 	add_child(_panel)
 
-	if locked:
-		# A red lamp above the door on both faces. ponytail: not on any area's circuit yet.
+	if serial > 0:
+		# Above the doorway on the wall face either side: a lamp, red while locked and green once released, and a
+		# plate with the lock's serial. ponytail: the lamp is on no area's circuit yet.
 		for face in [-1.0, 1.0]:
 			var lamp_mesh := BoxMesh.new()
 			lamp_mesh.size = Vector3(0.12, 0.06, 0.02)
-			var lamp_material := StandardMaterial3D.new()
-			lamp_material.albedo_color = Color(0.9, 0.1, 0.05)
-			lamp_material.emission_enabled = true
-			lamp_material.emission = Color(0.9, 0.1, 0.05)
-			lamp_material.emission_energy_multiplier = 3.0
-			lamp_mesh.material = lamp_material
+			lamp_mesh.material = _lamp_material
 			var lamp := MeshInstance3D.new()
 			lamp.mesh = lamp_mesh
 			lamp.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-			lamp.position = Vector3(0.0, OPENING_HEIGHT + 0.1, face * 0.05)
+			lamp.position = Vector3(0.3, OPENING_HEIGHT + 0.12, face * (WALL_FACE + 0.035))
 			add_child(lamp)
+			var plate := Sign.make("SERIAL %05d" % serial, 0.06, Color(0.92, 0.9, 0.85), Color(0.12, 0.12, 0.12))
+			plate.position = Vector3(-0.12, OPENING_HEIGHT + 0.12, face * (WALL_FACE + 0.035))
+			plate.rotation.y = 0.0 if face > 0.0 else PI
+			add_child(plate)
+		_show_lamp()
+
+
+## The lock's file was run at the base terminal: the door opens from now on.
+func unlock() -> void:
+	locked = false
+	_show_lamp()
+
+
+func _show_lamp() -> void:
+	var colour := Color(0.9, 0.1, 0.05) if locked else Color(0.1, 0.9, 0.2)
+	_lamp_material.albedo_color = colour
+	_lamp_material.emission_enabled = true
+	_lamp_material.emission = colour
+	_lamp_material.emission_energy_multiplier = 3.0
 
 
 func use() -> void:

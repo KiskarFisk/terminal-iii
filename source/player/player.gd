@@ -22,6 +22,10 @@ const BOB_LATERAL := 0.056
 const BOB_SETTLE_RATE := 8.0
 const INTERACTION_REACH := 2.0
 const VIEW_TRANSITION_SECONDS := 0.45
+## Footsteps by surface (data/sounds/footsteps), and their loudness walking; running is louder,
+## crouching quieter.
+const FOOTSTEP_SURFACES := ["concrete", "stone", "metal"]
+const FOOTSTEP_VOLUME_DB := -14.0
 
 ## No-clip (development): no collision or gravity; flies along the view direction.
 ## Space rises, Ctrl or C descends, Shift is faster.
@@ -46,6 +50,13 @@ var _height := STANDING_HEIGHT
 var _step_phase := 0.0
 var _bob_offset := Vector2.ZERO
 var _transition: Tween = null
+## The pickup the player looks at within reach, brightened (see Pickup).
+var _highlighted: Pickup = null
+## Returns the surface underfoot ("concrete", "stone" or "metal") for a position and the body stood
+## on; set by main. Concrete when unset.
+var surface_at: Callable
+var _footsteps := {}
+var _footstep_player := AudioStreamPlayer.new()
 
 
 func _ready() -> void:
@@ -71,6 +82,9 @@ func _ready() -> void:
 	camera.add_child(hand_lamp)
 	_apply_height()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	for surface: String in FOOTSTEP_SURFACES:
+		_footsteps[surface] = [load("res://data/sounds/footsteps/%s_1.ogg" % surface), load("res://data/sounds/footsteps/%s_2.ogg" % surface)]
+	add_child(_footstep_player)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -114,6 +128,8 @@ func _interact() -> void:
 			enter_terminal(target)
 	elif collider.has_meta("breaker_box"):
 		collider.get_meta("breaker_box").operate_breaker()
+	elif collider.has_meta("pickup"):
+		collider.get_meta("pickup").use()
 	elif collider.has_meta("storage_pool"):
 		var pooled: Terminal = collider.get_meta("storage_pool").take(collider.get_meta("storage_numbers")[hit["shape"]])
 		if pooled.powered:
@@ -175,6 +191,7 @@ func _physics_process(delta: float) -> void:
 	velocity.z = horizontal.y
 	move_and_slide()
 	_update_view_bob(delta)
+	_update_highlight()
 	_apply_height()
 
 
@@ -193,7 +210,12 @@ func _fly(delta: float, free: bool) -> void:
 ## Bob amplitude scales with speed relative to walking; it settles to rest when the player stops.
 func _update_view_bob(delta: float) -> void:
 	var ground_speed := Vector2(velocity.x, velocity.z).length() if is_on_floor() else 0.0
+	var before := _step_phase
 	_step_phase = fmod(_step_phase + ground_speed * delta * PI / STEP_LENGTH, TAU)
+	# A footfall at the bottom of each dip of the bob (phase PI/2 and 3PI/2).
+	var footfall := func(phase: float) -> int: return int(floor((phase + PI / 2.0) / PI)) % 2
+	if ground_speed > 0.2 and footfall.call(before) != footfall.call(_step_phase):
+		_play_footstep(ground_speed)
 	var amplitude := minf(ground_speed / WALK_SPEED, 1.6)
 	var target := Vector2(sin(_step_phase) * BOB_LATERAL, -absf(sin(_step_phase)) * BOB_VERTICAL) * amplitude
 	_bob_offset = _bob_offset.lerp(target, minf(BOB_SETTLE_RATE * delta, 1.0))
@@ -208,3 +230,28 @@ func _apply_height() -> void:
 	_collision.position.y = _height * 0.5
 	if not camera.top_level:
 		camera.position = _eye_position()
+
+
+## Brightens the pickup in reach that E would take, and only that one.
+func _update_highlight() -> void:
+	var origin := camera.global_position
+	var query := PhysicsRayQueryParameters3D.create(origin, origin - camera.global_basis.z * INTERACTION_REACH, 0xFFFFFFFF, [get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	var target: Pickup = hit["collider"].get_meta("pickup") if not hit.is_empty() and hit["collider"].has_meta("pickup") else null
+	if target == _highlighted:
+		return
+	if is_instance_valid(_highlighted):
+		_highlighted.set_highlight(false)
+	_highlighted = target
+	if target != null:
+		target.set_highlight(true)
+
+
+## One footstep on the surface underfoot, a little different each time, louder the faster.
+func _play_footstep(ground_speed: float) -> void:
+	var surface: String = surface_at.call(global_position, get_last_slide_collision().get_collider() if get_slide_collision_count() > 0 else null) if surface_at.is_valid() else "concrete"
+	var choices: Array = _footsteps.get(surface, _footsteps["concrete"])
+	_footstep_player.stream = choices[randi() % choices.size()]
+	_footstep_player.pitch_scale = randf_range(0.92, 1.08)
+	_footstep_player.volume_db = FOOTSTEP_VOLUME_DB + 6.0 * log(ground_speed / WALK_SPEED) / log(2.0)
+	_footstep_player.play()

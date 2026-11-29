@@ -2007,6 +2007,7 @@ func _clear_end(room: Array) -> Array:
 # One room: the operator desk with the transmission terminal at one end, the line status panel
 # on the wall above it; rows of line equipment racks; the cable entry duct at the far end.
 
+const MEDIA_PACKS := 4
 const TRANSMISSION_LINES := [["1", "ASYNCHRONOUS SERIAL", "9600 BIT/S"], ["2", "ASYNCHRONOUS SERIAL", "9600 BIT/S"],
 	["3", "ASYNCHRONOUS SERIAL", "9600 BIT/S"], ["4", "ASYNCHRONOUS SERIAL", "9600 BIT/S"], ["5", "LEASED DIGITAL", "180 KB/S"]]
 
@@ -2359,6 +2360,9 @@ func _furnish_media_handling() -> void:
 			_put(along, s + 0.3, 0.9, 0.5, 0.25, 0.4, Color(0.85, 0.85, 0.83))
 			_put(along, s + 0.505, 1.0, 0.25, 0.015, 0.01, Color(0.05, 0.05, 0.05))
 			_lamp(along + 0.18, s + 0.506, 1.08, _facing(0.0, 1.0), LAMP_GREEN)
+			# A spare disk pack on the bench beside each unit, to be taken (design specification §2.2.3).
+			if props.filter(func(p: Dictionary) -> bool: return p["kind"] == "disk_pack").size() < MEDIA_PACKS:
+				props.append({"kind": "disk_pack", "position": _at(along - 0.5, s + 0.4, 0.9), "yaw": 0.0})
 	var runs := _wall_runs(clean, across_end, -1.0, 0.4)
 	for i in runs.size():
 		if i % 2 == 0:

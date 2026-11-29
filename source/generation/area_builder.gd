@@ -437,6 +437,8 @@ static func _add_props(area: Area, layout: AreaLayout) -> void:
 				clock.area = area
 				clock.seconds = prop["start_seconds"]
 				node.add_child(clock)
+			"disk_pack":
+				pass  # Placed by the building, which knows whether the pack is still there.
 			"generator":
 				_add_generator(area, node, prop)
 			"switchgear_cabinet":
@@ -496,7 +498,7 @@ static func _add_generator(area: Area, node: Node3D, prop: Dictionary) -> void:
 		lamps.append(lamp.mesh.material)
 	# Each set starts at its own point in the loop, so two sets do not sound as one.
 	var drone := _add_sound(node, _drone_stream(), 8.0, 70.0, -4.0, prop["number"] * 0.37)
-	area.generators[prop["number"]] = {"lamps": lamps, "sound": drone}
+	area.generators[prop["number"]] = {"lamps": lamps, "sound": drone, "node": node}
 	area.show_unit(prop["number"], "ON LINE" if running else "STOPPED", 0)
 
 

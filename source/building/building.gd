@@ -39,6 +39,7 @@ func _init(building_plan: BuildingPlan) -> void:
 	power.changed.connect(_refresh_power)
 	archive = Archive.new(plan, power)
 	add_child(archive)
+	archive.lock_released.connect(_on_lock_released)
 
 
 ## The lifts stand from the start, whether or not their core is built: each holds its own state.
@@ -135,6 +136,15 @@ func _build(area: Dictionary, level: int) -> void:
 		node.storage_pool.archive = archive
 	if power.has_breaker(id):
 		node.label_feeder(power.feeder_name(id))
+	for pack: String in archive.packs:
+		var home: Dictionary = archive.packs[pack]
+		if home["area"] == id and home["location"] == "HOME":
+			var pickup := Pickup.new()
+			pickup.position = home["position"]
+			pickup.take = func() -> bool: return archive.pick_up(pack)
+			node.add_child(pickup)
+	for number: int in archive.unit_serials:
+		node.label_unit(number, archive.unit_serials[number])
 	built[_key(area, level)] = node
 	_show_power(id, node)
 
@@ -185,6 +195,7 @@ func _make_door(doorway: Dictionary) -> SlidingDoor:
 	var cell: Vector2i = doorway["cell"]
 	var door := SlidingDoor.new()
 	door.locked = doorway["locked"]
+	door.serial = archive.door_serials.get(plan.doorways.find(doorway), 0)
 	door.player = player
 	# On the shared boundary between the two areas' wall cells, turned to face through the doorway.
 	var boundary := Vector2(cell) + Vector2(0.5, 0.5) + Vector2(side) * 0.5
@@ -192,3 +203,27 @@ func _make_door(doorway: Dictionary) -> SlidingDoor:
 	door.rotation.y = atan2(side.x, side.y)
 	add_child(door)
 	return door
+
+
+## A door's lock was released at the base terminal: it is unlocked in the plan, and on the door if
+## the door stands at present.
+func _on_lock_released(lock: Dictionary) -> void:
+	if lock["kind"] != "door":
+		return
+	plan.doorways[lock["doorway"]]["locked"] = false
+	if doors.has(lock["doorway"]):
+		doors[lock["doorway"]].unlock()
+
+
+## The surface underfoot at a point, for footsteps: steel in a lift car, bare concrete in the stair
+## cores and service tunnels, and elsewhere the ordinary floor.
+func surface_at(point: Vector3, body: Object) -> String:
+	if body is AnimatableBody3D:
+		return "metal"
+	var cell_size := AreaLayout.new().cell_size
+	var cell := Vector2i(floori(point.x / cell_size), floori(point.z / cell_size))
+	var level := floori((point.y + 0.5) / BuildingPlan.STOREY_HEIGHT)
+	for area in plan.areas:
+		if area["footprint"].has_point(cell) and level in _floor_levels(area):
+			return "stone" if area["kind"] in ["stair_core", "service_tunnel"] else "concrete"
+	return "concrete"

@@ -16,7 +16,8 @@ extends Node
 ## of the first air handling unit in the climate plant. --kind=NAME stands just inside the first
 ## doorway of the first area of that kind, looking in (turned by --yaw). --lift stands before the
 ## first lift as its doors open; --lift-car stands in its car. --storage-terminal powers the
-## storage set, presses E at its first terminal and enters DIR.
+## storage set, presses E at its first terminal and enters DIR. --packs takes the first disk pack in
+## media handling and looks at the second. --locked-door stands before the first locked door.
 
 const SETTLE_FRAMES := 90
 ## Frames to wait with --command, for slow output to finish.
@@ -192,6 +193,42 @@ func _ready() -> void:
 		main.player._interact()
 		if main.player.terminal != null:
 			main.player.terminal.console.submit_text("DIR")
+	if OS.get_cmdline_user_args().has("--packs"):
+		# In media handling: take the first disk pack with E, then look at the second, highlighted.
+		var packs: Dictionary = main.building.archive.packs
+		var ids := packs.keys()
+		for k in 2:
+			var home: Dictionary = packs[ids[k]]
+			var area: Dictionary = main.plan.areas[home["area"]]
+			var at: Vector3 = main.building.area_origin(area, area["level"]) + home["position"]
+			var layout := AreaLayout.for_area(main.plan, area, area["level"])
+			var away: Vector3 = (Vector3(layout.size.x, 0.0, layout.size.y) * layout.cell_size * 0.5 + main.building.area_origin(area, area["level"]) - at)
+			away.y = 0.0
+			away = away.normalized()
+			main.player.global_position = Vector3(at.x, at.y - 0.9, at.z) + away * 0.9
+			main.player.rotation.y = atan2(away.x, away.z)
+			main.player.camera.rotation.x = -0.75
+			main.building.update_now()
+			for i in 10:
+				await get_tree().physics_frame
+			if k == 0:
+				main.player._interact()
+	if OS.get_cmdline_user_args().has("--locked-door"):
+		# Before the first locked door, back far enough to read the serial plate above it.
+		for index in main.plan.doorways.size():
+			var doorway: Dictionary = main.plan.doorways[index]
+			if not doorway["locked"]:
+				continue
+			var area: Dictionary = main.plan.areas[doorway["a"]]
+			main.player.global_position = main.building.area_origin(area, doorway["level"])
+			main.building.update_now()
+			var door: SlidingDoor = main.building.doors[index]
+			var through := Vector3(doorway["side"].x, 0.0, doorway["side"].y)
+			main.player.global_position = door.global_position - through * 2.2
+			main.player.rotation.y = atan2(-through.x, -through.z)
+			main.player.camera.rotation.x = 0.25
+			main.building.update_now()
+			break
 	if OS.get_cmdline_user_args().has("--hand-lamp"):
 		main.player.hand_lamp.visible = true
 	if OS.get_cmdline_user_args().has("--unpowered"):

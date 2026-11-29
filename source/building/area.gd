@@ -113,3 +113,12 @@ func set_supply(on: bool) -> void:
 func label_feeder(feeder: String) -> void:
 	if breaker_box != null:
 		AreaBuilder.breaker_label(breaker_box, "FED FROM\n" + feeder, Vector3(0.0, -0.2, -0.062), 0.016, true)
+
+
+## The plate on a generating set's control cabinet: its number and its lock's serial.
+func label_unit(number: int, serial: int) -> void:
+	if not generators.has(number):
+		return
+	var plate := Sign.make("UNIT %d\nSERIAL %05d" % [number, serial], 0.035, Color(0.08, 0.08, 0.08), Color(0.86, 0.85, 0.8))
+	plate.position = Vector3(0.0, 1.15, 3.66)
+	generators[number]["node"].add_child(plate)

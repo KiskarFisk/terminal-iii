@@ -32,6 +32,8 @@ func _ready() -> void:
 	_verify(absf(bottom - (origin.y + second["base"])) < TOLERANCE,
 		"down a flight to the half landing at %.2f m (reached %.2f m)" % [origin.y + second["base"], bottom])
 
+	var step: AudioStream = main.player._footstep_player.stream
+	_verify(step != null and step.resource_path.contains("stone"), "footsteps on the stair sound of bare concrete (%s)" % (step.resource_path if step != null else "none"))
 	print("STAIR CLIMB TEST: %s" % ("PASSED" if failures == 0 else "FAILED (%d)" % failures))
 	get_tree().quit(failures)
 

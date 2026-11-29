@@ -1,0 +1,3 @@
+Footsteps: JDSherbert - Footstep Foley SFX Pack (FREE), Mono, ogg.
+concrete_1/2, stone_1/2 and metal_1/2 are its Concrete, Stone and Metal footsteps, renamed.
+Check the pack's terms (credit to JDSherbert) before release.
