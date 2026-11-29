@@ -36,6 +36,9 @@ var ceiling_height := 2.7
 var floor_colour := Color(0.42, 0.41, 0.38)
 ## Side of a floor tile in metres; 0.6 is the raised access floor of equipment spaces.
 var floor_tile_size := 0.5
+## Ceiling colour and tile size; a tile size of zero is a plain concrete soffit, without tiles.
+var ceiling_colour := Color(0.82, 0.82, 0.79)
+var ceiling_tile_size := 0.6
 var cells := PackedByteArray()
 var central_room := Rect2i()
 var rooms: Array[Rect2i] = []
@@ -538,6 +541,8 @@ static func for_area(plan: BuildingPlan, area: Dictionary, level: int) -> AreaLa
 			layout = generate_offices(seed_value, size, exits_wanted)
 		"stair_core":
 			layout = generate_core(plan, area, level)
+		"service_tunnel":
+			layout = generate_tunnel(plan, area)
 		"plant_room":
 			layout = generate_hall(seed_value, size, exits_wanted, area["levels"] * BuildingPlan.STOREY_HEIGHT - 0.6)
 		_:
@@ -731,6 +736,8 @@ static func generate_core(plan: BuildingPlan, core: Dictionary, level: int) -> A
 	var count: int = core["levels"]
 	var top := index == count - 1
 	layout.ceiling_height = BuildingPlan.STOREY_HEIGHT - SLAB
+	layout.ceiling_colour = Color(0.5, 0.5, 0.48)
+	layout.ceiling_tile_size = 0.0
 	layout.wall_height = layout.ceiling_height if top else BuildingPlan.STOREY_HEIGHT
 	layout.floor_colour = Color(0.45, 0.45, 0.43)
 	layout.floor_tile_size = 1.25
@@ -872,3 +879,78 @@ func _build_stair(placement: Dictionary, index: int, count: int, level: int, des
 			signs.append({"text": "LEVEL %d\n%s" % [level, designation], "position": at.call(Vector2(side[1], STAIR_WELL.y - 0.9), 1.65),
 				"yaw": yaw + side[2], "glyph_height": 0.16, "ink": Color(0.92, 0.8, 0.2), "background": Color(0.1, 0.1, 0.1), "board": true})
 			break
+
+
+# ---------------------------------------------------------------------------
+# Service tunnel (docs/area_design.md section 7)
+# ---------------------------------------------------------------------------
+#
+# The corridor follows the plan's centre line, one cell wide between wall cells. Along its
+# straight lengths it carries a cable tray with cables high on one wall and a pipe low on the
+# other; caged lamps on the walls at long intervals, with dark stretches between; chainage
+# (distance along the tunnel, in metres) painted on the wall; and its designation on a board
+# at each end.
+
+const TUNNEL_CEILING := 2.2
+const TUNNEL_LAMP_SPACING := 6
+const TUNNEL_CHAINAGE_SPACING := 8
+
+
+static func generate_tunnel(plan: BuildingPlan, tunnel: Dictionary) -> AreaLayout:
+	var layout := AreaLayout.new()
+	var origin: Vector2i = tunnel["footprint"].position
+	layout._begin(hash([plan.seed_value, tunnel["id"]]), tunnel["footprint"].size)
+	layout.ceiling_height = TUNNEL_CEILING
+	layout.ceiling_colour = Color(0.46, 0.46, 0.44)
+	layout.ceiling_tile_size = 0.0
+	layout.floor_colour = Color(0.4, 0.4, 0.38)
+	layout.floor_tile_size = 1.25
+	layout.wall_colour = Color(0.5, 0.5, 0.48)
+	var path: Array[Vector2i] = []
+	for cell: Vector2i in tunnel["path"]:
+		path.append(cell - origin)
+	for i in range(1, path.size() - 1):
+		layout._open_cells(path[i], path[i])
+	layout._apply_exits(plan.exits_for(tunnel, tunnel["level"]))
+	layout._fit_tunnel(path, tunnel["designation"])
+	return layout
+
+
+func _fit_tunnel(path: Array[Vector2i], designation: String) -> void:
+	var tray := Color(0.62, 0.62, 0.6)
+	var cable := Color(0.12, 0.12, 0.13)
+	var pipe := Color(0.28, 0.34, 0.3)
+	var paint := Color(0.86, 0.86, 0.8)
+	var half := cell_size * 0.5
+	var straight_index := 0
+	for i in range(1, path.size() - 1):
+		var axis := path[i + 1] - path[i]
+		if path[i] - path[i - 1] != axis:
+			continue
+		var perp := Vector2i(-axis.y, axis.x)
+		var centre := _metres(Vector2(path[i]) + Vector2(0.5, 0.5))
+		var along := Vector3(axis.x, 0.0, axis.y)
+		var out := Vector3(perp.x, 0.0, perp.y)
+		var yaw := atan2(along.x, along.z)
+		# Keep the ends clear: the doorways, and the breaker box beside the first.
+		if i >= 3 and i <= path.size() - 4:
+			solids.append({"centre": centre + out * (half - 0.17) + Vector3.UP * 2.0, "size": Vector3(0.3, 0.04, cell_size), "yaw": yaw, "colour": tray})
+			solids.append({"centre": centre + out * (half - 0.17) + Vector3.UP * 2.05, "size": Vector3(0.22, 0.06, cell_size), "yaw": yaw, "colour": cable})
+			solids.append({"centre": centre - out * (half - 0.08) + Vector3.UP * 0.3, "size": Vector3(0.12, 0.12, cell_size), "yaw": yaw, "colour": pipe})
+			if straight_index % TUNNEL_LAMP_SPACING == 0:
+				wall_lamps.append({"position": centre - out * (half - 0.01) + Vector3.UP * 1.85, "yaw": atan2(out.x, out.z), "energy": 0.6})
+			if straight_index % TUNNEL_CHAINAGE_SPACING == 4:
+				signs.append({"text": "%03d" % roundi(i * cell_size), "position": centre + out * (half - 0.01) + Vector3.UP * 1.2,
+					"yaw": atan2(-out.x, -out.z), "glyph_height": 0.12, "ink": paint, "background": Color(0, 0, 0, 0)})
+			straight_index += 1
+	# The designation on a board just inside each end.
+	for index in [2, path.size() - 3]:
+		if index < 1 or index >= path.size() - 1:
+			continue
+		var axis := path[index + 1] - path[index] if index + 1 < path.size() else path[index] - path[index - 1]
+		var perp := Vector2i(-axis.y, axis.x)
+		var out := Vector3(perp.x, 0.0, perp.y)
+		if is_open(path[index] + perp):
+			out = -out
+		signs.append({"text": designation, "position": _metres(Vector2(path[index]) + Vector2(0.5, 0.5)) + out * (half - 0.03) + Vector3.UP * 1.65,
+			"yaw": atan2(-out.x, -out.z), "glyph_height": 0.14, "ink": Color(0.92, 0.8, 0.2), "background": Color(0.1, 0.1, 0.1), "board": true})

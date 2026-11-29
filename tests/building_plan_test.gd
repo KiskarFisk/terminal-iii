@@ -1,6 +1,6 @@
 extends SceneTree
 ## Verifies the building plan: determinism, required kinds, no overlaps, no empty level,
-## connectivity, valid doorways and cores that join levels.
+## connectivity, valid doorways, cores that join levels and continuous service tunnels.
 ## Run: godot --headless --path . -s res://tests/building_plan_test.gd
 
 var failures := 0
@@ -35,7 +35,7 @@ func _verify_plan(seed_value: int) -> void:
 		var present := plan.areas_on(level)
 		for i in present.size():
 			for j in range(i + 1, present.size()):
-				_verify(not present[i]["footprint"].intersects(present[j]["footprint"]),
+				_verify(not plan.overlaps(present[i], present[j]),
 					label + ": %s and %s overlap on level %d" % [present[i]["designation"], present[j]["designation"], level])
 		var ordinary := present.filter(func(a: Dictionary) -> bool: return a["kind"] != "stair_core" and a["level"] == level)
 		_verify(not ordinary.is_empty(), label + ": level %d holds an area other than a core" % level)
@@ -52,13 +52,24 @@ func _verify_plan(seed_value: int) -> void:
 		_verify(plan.accepts_doorway(a, level) and plan.accepts_doorway(b, level), label + ": %s opens on a floor of both" % name)
 		_verify(a["footprint"].has_point(cell) and not a["footprint"].has_point(cell + side), label + ": %s at the wall of the first" % name)
 		_verify(b["footprint"].has_point(cell + side), label + ": %s leads into the second" % name)
-		for footprint: Rect2i in [a["footprint"], b["footprint"]]:
+		for area: Dictionary in [a, b]:
+			if plan.is_tunnel(area):
+				continue
+			var footprint: Rect2i = area["footprint"]
 			var along := cell.y if side.x != 0 else cell.x
 			var low := footprint.position.y if side.x != 0 else footprint.position.x
 			var high := footprint.end.y if side.x != 0 else footprint.end.x
 			_verify(along - low >= BuildingPlan.DOORWAY_MARGIN and high - 1 - along >= BuildingPlan.DOORWAY_MARGIN,
 				label + ": %s clear of the corners" % name)
 
+	for tunnel in plan.areas.filter(func(a: Dictionary) -> bool: return plan.is_tunnel(a)):
+		var path: Array = tunnel["path"]
+		var continuous := true
+		for i in range(1, path.size()):
+			if (path[i] - path[i - 1]).abs().x + (path[i] - path[i - 1]).abs().y != 1:
+				continuous = false
+		_verify(continuous, label + ": %s is a continuous corridor" % tunnel["designation"])
+		_verify(plan.neighbours(tunnel["id"]).size() == 2, label + ": %s has a doorway at each end" % tunnel["designation"])
 	for core in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "stair_core"):
 		_verify(core["levels"] >= 2, label + ": %s spans at least two levels" % core["designation"])
 		var joined_levels := {}

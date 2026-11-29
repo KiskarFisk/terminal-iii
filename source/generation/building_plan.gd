@@ -15,7 +15,7 @@ extends RefCounted
 ## beside it rising through every level, then every other area attached to the side
 ## of one already placed on its level, with a doorway in the shared wall. Where two
 ## areas on a level touch without a doorway, one is sometimes added, forming loops.
-## Service tunnels are not yet placed.
+## Service tunnels are placed last, routed through the space between the areas.
 
 ## Kind -> { "size_min", "size_max" (cells, including the area's own outer wall), "levels" }.
 const KINDS := {
@@ -182,6 +182,7 @@ func _place() -> void:
 		_attach_somewhere(kind, levels, spans)
 	_join_core_levels()
 	_add_loops()
+	_place_tunnels()
 	_lock_control_room_door()
 
 
@@ -425,3 +426,219 @@ func exits_for(area: Dictionary, level: int) -> Array[Dictionary]:
 		elif doorway["b"] == area["id"]:
 			result.append({"cell": doorway["cell"] + doorway["side"] - origin, "side": -doorway["side"], "locked": doorway["locked"], "doorway": index})
 	return result
+
+
+# ---------------------------------------------------------------------------
+# Service tunnels (docs/area_design.md section 7)
+# ---------------------------------------------------------------------------
+#
+# A tunnel is an area whose footprint is not a rectangle but a path of cells: a corridor one
+# cell wide with a wall cell either side, routed through the space between the other areas.
+# It joins two areas on the same level that are near each other in a straight line but far
+# apart by doorways, so it is a short cut. Its record carries "path" (the centre line, from the
+# doorway cell at one end to the doorway cell at the other) and "cells" (every cell it
+# occupies, as a set); "footprint" is their bounding rectangle.
+
+const TUNNELS_PER_LEVEL := 2
+## A tunnel joins areas at least this many doorways apart, and is at most this many cells long.
+const TUNNEL_MINIMUM_HOPS := 3
+const TUNNEL_LONGEST := 90
+## Routing cost of a turn, in cells: high enough that tunnels run in long straight lengths.
+const TUNNEL_TURN_COST := 6
+const TUNNEL_ATTEMPTS := 12
+
+
+func is_tunnel(area: Dictionary) -> bool:
+	return area["kind"] == "service_tunnel"
+
+
+## Whether two areas share any cell (on a level both occupy).
+func overlaps(a: Dictionary, b: Dictionary) -> bool:
+	if not is_tunnel(a) and not is_tunnel(b):
+		return a["footprint"].intersects(b["footprint"])
+	if is_tunnel(a) and is_tunnel(b):
+		for cell: Vector2i in a["cells"]:
+			if b["cells"].has(cell):
+				return true
+		return false
+	var tunnel: Dictionary = a if is_tunnel(a) else b
+	var other: Dictionary = b if is_tunnel(a) else a
+	for cell: Vector2i in tunnel["cells"]:
+		if other["footprint"].has_point(cell):
+			return true
+	return false
+
+
+## Hops between two areas through doorways (breadth-first), or a large number if unconnected.
+func hops_between(from_id: int, to_id: int) -> int:
+	var distance := {from_id: 0}
+	var queue: Array[int] = [from_id]
+	while not queue.is_empty():
+		var id: int = queue.pop_front()
+		if id == to_id:
+			return distance[id]
+		for next in neighbours(id):
+			if not distance.has(next):
+				distance[next] = distance[id] + 1
+				queue.append(next)
+	return 1 << 20
+
+
+func _place_tunnels() -> void:
+	var number := 0
+	for level in level_count:
+		var placed := 0
+		var hosts := _doorway_hosts(level).filter(func(a: Dictionary) -> bool: return not is_tunnel(a))
+		var pairs: Array = []
+		for i in hosts.size():
+			for j in range(i + 1, hosts.size()):
+				var gap := _rect_gap(hosts[i]["footprint"], hosts[j]["footprint"])
+				if gap >= 4 and gap <= 40 and hops_between(hosts[i]["id"], hosts[j]["id"]) >= TUNNEL_MINIMUM_HOPS:
+					pairs.append([hosts[i], hosts[j]])
+		_shuffle(pairs)
+		for pair: Array in pairs:
+			if placed >= TUNNELS_PER_LEVEL:
+				break
+			if _route_tunnel(pair[0], pair[1], level, number + 1):
+				placed += 1
+				number += 1
+
+
+## Cells between the nearest edges of two rectangles (0 when they touch or overlap).
+func _rect_gap(a: Rect2i, b: Rect2i) -> int:
+	var dx := maxi(0, maxi(a.position.x - b.end.x, b.position.x - a.end.x))
+	var dz := maxi(0, maxi(a.position.y - b.end.y, b.position.y - a.end.y))
+	return dx + dz
+
+
+## Tries a few doorway positions on the sides of `a` and `b` that face each other; on success
+## adds the tunnel area and its two doorways.
+func _route_tunnel(a: Dictionary, b: Dictionary, level: int, number: int) -> bool:
+	# A centre-line cell is clear when it and its eight neighbours are free: grow the occupied
+	# cells by one, once, and test membership.
+	var blocked := {}
+	for cell: Vector2i in _occupied_cells(level):
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				blocked[cell + Vector2i(dx, dz)] = true
+	for attempt in TUNNEL_ATTEMPTS:
+		var start := _tunnel_end(a, b, level)
+		var finish := _tunnel_end(b, a, level)
+		if start.is_empty() or finish.is_empty():
+			continue
+		var route := _find_route(start["inside"], start["side"], finish["inside"], blocked)
+		if route.is_empty():
+			continue
+		var path: Array[Vector2i] = [start["door"]]
+		path.append_array(route)
+		path.append(finish["door"])
+		var cells := {}
+		for i in range(1, path.size() - 1):
+			for dz in range(-1, 2):
+				for dx in range(-1, 2):
+					cells[path[i] + Vector2i(dx, dz)] = true
+		var footprint := Rect2i(path[0], Vector2i.ONE)
+		for cell: Vector2i in cells:
+			footprint = footprint.expand(cell).expand(cell + Vector2i.ONE)
+		var tunnel := _add_area("service_tunnel", level, 1, footprint)
+		tunnel["designation"] = "ST-%d" % number
+		tunnel["path"] = path
+		tunnel["cells"] = cells
+		for end in [[a, start], [b, finish]]:
+			var host: Dictionary = end[0]
+			var info: Dictionary = end[1]
+			doorways.append({"a": host["id"], "b": tunnel["id"], "level": level, "cell": info["wall"], "side": info["side"], "locked": false})
+		return true
+	return false
+
+
+## A doorway position on the side of `area` facing `toward`: the area's wall cell, the side,
+## the tunnel's doorway cell just outside, and the first centre-line cell beyond it.
+func _tunnel_end(area: Dictionary, toward: Dictionary, level: int) -> Dictionary:
+	var rect: Rect2i = area["footprint"]
+	var difference := (Vector2(toward["footprint"].get_center()) - Vector2(rect.get_center()))
+	var sides: Array[Vector2i] = []
+	if absf(difference.x) >= absf(difference.y):
+		sides = [Vector2i(signi(int(difference.x)), 0), Vector2i(0, signi(int(difference.y)) if difference.y != 0 else 1)]
+	else:
+		sides = [Vector2i(0, signi(int(difference.y))), Vector2i(signi(int(difference.x)) if difference.x != 0 else 1, 0)]
+	var side: Vector2i = sides[0] if _rng.randf() < 0.75 else sides[1]
+	var along_low := (rect.position.y if side.x != 0 else rect.position.x) + DOORWAY_MARGIN
+	var along_high := (rect.end.y if side.x != 0 else rect.end.x) - DOORWAY_MARGIN - 1
+	if along_high < along_low:
+		return {}
+	var along := _rng.randi_range(along_low, along_high)
+	var wall := Vector2i(rect.end.x - 1 if side.x > 0 else rect.position.x, along) if side.x != 0 else Vector2i(along, rect.end.y - 1 if side.y > 0 else rect.position.y)
+	# Keep clear of the area's other doorways on this level.
+	for doorway in doorways:
+		if doorway["level"] != level:
+			continue
+		for end in [[doorway["a"], doorway["cell"]], [doorway["b"], doorway["cell"] + doorway["side"]]]:
+			if end[0] == area["id"] and (end[1] as Vector2i).distance_to(wall) < DOORWAY_MARGIN:
+				return {}
+	return {"wall": wall, "side": side, "door": wall + side, "inside": wall + side * 2}
+
+
+## Every cell occupied on a level by an area or tunnel.
+func _occupied_cells(level: int) -> Dictionary:
+	var result := {}
+	for area in areas_on(level):
+		if is_tunnel(area):
+			for cell: Vector2i in area["cells"]:
+				result[cell] = true
+		else:
+			var rect: Rect2i = area["footprint"]
+			for z in range(rect.position.y, rect.end.y):
+				for x in range(rect.position.x, rect.end.x):
+					result[Vector2i(x, z)] = true
+	return result
+
+
+## Least-cost centre line from `from` (leaving in direction `first`) to `to` through cells not in
+## `blocked` (the occupied cells grown by one), where turns cost extra. Bucket queue over states
+## (x, z, direction index).
+func _find_route(from: Vector2i, first: Vector2i, to: Vector2i, blocked: Dictionary) -> Array[Vector2i]:
+	var none: Array[Vector2i] = []
+	var limits := bounds().grow(10)
+	if blocked.has(from) or blocked.has(to):
+		return none
+	var first_index := AreaLayout.DIRECTIONS.find(first)
+	var start := Vector3i(from.x, from.y, first_index)
+	var best := {start: 0}
+	var previous := {}
+	var buckets: Array = [[start]]
+	var cost := 0
+	while cost < buckets.size():
+		var bucket: Array = buckets[cost]
+		while not bucket.is_empty():
+			var state: Vector3i = bucket.pop_back()
+			if best[state] < cost:
+				continue
+			var cell := Vector2i(state.x, state.y)
+			if cell == to:
+				var route: Array[Vector2i] = [cell]
+				while previous.has(state):
+					state = previous[state]
+					route.push_front(Vector2i(state.x, state.y))
+				return route if route.size() <= TUNNEL_LONGEST else none
+			var heading: Vector2i = AreaLayout.DIRECTIONS[state.z]
+			for index in 4:
+				var direction: Vector2i = AreaLayout.DIRECTIONS[index]
+				if direction == -heading:
+					continue
+				var next := cell + direction
+				if blocked.has(next) or not limits.has_point(next):
+					continue
+				var next_cost := cost + 1 + (TUNNEL_TURN_COST if index != state.z else 0)
+				if next_cost > TUNNEL_LONGEST * 2:
+					continue
+				var next_state := Vector3i(next.x, next.y, index)
+				if best.get(next_state, 1 << 30) <= next_cost:
+					continue
+				best[next_state] = next_cost
+				previous[next_state] = state
+				while buckets.size() <= next_cost:
+					buckets.append([])
+				buckets[next_cost].append(next_state)
+		cost += 1
+	return none

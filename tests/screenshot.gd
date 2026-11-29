@@ -6,7 +6,8 @@ extends Node
 ## --noclip opens the development console, enters NOCLIP ON and rises above the ceiling.
 ## --doorway stands before the control room's first unlocked doorway and opens the door
 ## (with --closed, leaves it shut). --stairs stands at the foot of the first core's stair looking
-## up; --stair-sign stands back to read its level sign.
+## up; --stair-sign stands back to read its level sign. --tunnel stands inside the first service
+## tunnel on level 0, looking along it.
 
 const SETTLE_FRAMES := 90
 
@@ -65,6 +66,20 @@ func _ready() -> void:
 			main.player.rotation.y = atan2(facing.x, facing.z) - 0.3
 			main.player.camera.rotation.x = 0.0
 		main.building.update_now()
+	if OS.get_cmdline_user_args().has("--tunnel"):
+		# Inside the first service tunnel on the lowest level, a few cells in, looking along it.
+		for tunnel in main.plan.areas:
+			if not main.plan.is_tunnel(tunnel) or tunnel["level"] != 0:
+				continue
+			var path: Array = tunnel["path"]
+			var cell_size: float = AreaLayout.new().cell_size
+			var here: Vector2i = path[3]
+			var ahead: Vector2i = path[4] - path[3]
+			main.player.global_position = Vector3(here.x + 0.5, 0.0, here.y + 0.5) * cell_size
+			main.player.rotation.y = atan2(-ahead.x, -ahead.y)
+			main.player.camera.rotation.x = 0.0
+			main.building.update_now()
+			break
 	if OS.get_cmdline_user_args().has("--unpowered"):
 		main.area.set_powered(false)
 	if OS.get_cmdline_user_args().has("--breaker"):

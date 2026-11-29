@@ -106,7 +106,9 @@ static func _build_mesh(layout: AreaLayout) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	floor_tool.set_material(_surface_material(1, layout.floor_colour, layout.floor_tile_size, 0.6))
 	floor_tool.commit(mesh)
-	ceiling_tool.set_material(_surface_material(2, Color(0.82, 0.82, 0.79), 0.6, 0.9))
+	# A tile size of zero means a plain concrete soffit: the joints are set too far apart to show.
+	var ceiling_tiles := layout.ceiling_tile_size if layout.ceiling_tile_size > 0.0 else 1000.0
+	ceiling_tool.set_material(_surface_material(2, layout.ceiling_colour, ceiling_tiles, 0.9))
 	ceiling_tool.commit(mesh)
 	wall_tool.set_material(_surface_material(0, layout.wall_colour, 0.6, 0.85))
 	wall_tool.commit(mesh)

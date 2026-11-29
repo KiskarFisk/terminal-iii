@@ -257,7 +257,7 @@ Stages 1–3 produce plain data with no scene nodes, so they can be tested headl
 
 #### 3.3.3 Building plan
 
-Implemented in `BuildingPlan` (`source/generation/building_plan.gd`). All levels share one grid of cells; each area has a kind, a lowest level, a number of levels spanned and a rectangular footprint, and areas on the same level never overlap. The building grows outward from the control room on level 0: a stair core beside it rising through every level, then every other area attached to the side of one already placed on its level, with a doorway in the shared wall (kept three cells clear of the wall's ends). An area spanning two storeys has its floor, and its doorways, on the lower one. Every level holds at least one area that is not a core, and every core opens onto at least two of its levels. Where two areas on a level touch without a doorway, one is sometimes added, forming loops. One doorway of the control room (not into a core, and never one that would cut off part of the building) is locked until access files exist. Service tunnels are not yet placed.
+Implemented in `BuildingPlan` (`source/generation/building_plan.gd`). All levels share one grid of cells; each area has a kind, a lowest level, a number of levels spanned and a rectangular footprint, and areas on the same level never overlap. The building grows outward from the control room on level 0: a stair core beside it rising through every level, then every other area attached to the side of one already placed on its level, with a doorway in the shared wall (kept three cells clear of the wall's ends). An area spanning two storeys has its floor, and its doorways, on the lower one. Every level holds at least one area that is not a core, and every core opens onto at least two of its levels. Where two areas on a level touch without a doorway, one is sometimes added, forming loops. One doorway of the control room (not into a core, and never one that would cut off part of the building) is locked until access files exist. Service tunnels are placed last: on each level up to two, each routed through the space between the areas (turns cost extra, so they run in long straight lengths) to join two areas at least three doorways apart, as short cuts.
 
 The present configuration is a small test building (three levels, a dozen areas), not the intended size. `tests/building_plan_test.gd` checks every rule above over 200 seeds; `source/map/building_viewer.tscn` shows the plan level by level.
 
@@ -408,7 +408,8 @@ terminal-iii/
       building_plan.gd          BuildingPlan: the whole building's areas, levels, footprints and doorways
       area_layout.gd            AreaLayout: one area's description from a seed (plain data); carving
                                 methods: corridor maze, control room suite, double-loaded office
-                                corridor, stair core (dog-leg stair in an enclosed well), plain hall
+                                corridor, stair core (dog-leg stair in an enclosed well), service
+                                tunnel (routed corridor with trays, pipes, lamps, chainage), plain hall
                                 (stand-in for the plant room)
       area_builder.gd           AreaBuilder: mesh, collision, fixtures, exits, breaker box, terminal placeholder
     rendering/

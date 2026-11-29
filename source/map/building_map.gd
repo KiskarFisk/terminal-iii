@@ -22,6 +22,7 @@ const KIND_COLOURS := {
 	"fire_suppression": Color(0.75, 0.3, 0.25),
 	"cable_vault": Color(0.4, 0.4, 0.45),
 	"media_vault": Color(0.45, 0.35, 0.55),
+	"service_tunnel": Color(0.55, 0.52, 0.48),
 }
 
 
@@ -31,6 +32,13 @@ static func render(plan: BuildingPlan, level: int, pixels_per_cell := 4) -> Imag
 	var image := Image.create_empty(bounds.size.x * p, bounds.size.y * p, false, Image.FORMAT_RGB8)
 	image.fill(BACKGROUND)
 	for area in plan.areas_on(level):
+		if plan.is_tunnel(area):
+			# Walls dark, the corridor itself in the tunnel colour.
+			for cell: Vector2i in area["cells"]:
+				image.fill_rect(Rect2i((cell - bounds.position) * p, Vector2i.ONE * p), OUTLINE)
+			for cell: Vector2i in area["path"]:
+				image.fill_rect(Rect2i((cell - bounds.position) * p, Vector2i.ONE * p), KIND_COLOURS["service_tunnel"])
+			continue
 		var rect := Rect2i((area["footprint"].position - bounds.position) * p, area["footprint"].size * p)
 		var colour: Color = KIND_COLOURS.get(area["kind"], Color.GRAY)
 		image.fill_rect(rect, OUTLINE)

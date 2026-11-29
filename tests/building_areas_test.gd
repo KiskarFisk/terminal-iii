@@ -34,7 +34,7 @@ func _verify_area(plan: BuildingPlan, area: Dictionary, level: int, label: Strin
 		var inside := Vector2i(floori(position.x / layout.cell_size - side.x * 0.5), floori(position.z / layout.cell_size - side.y * 0.5))
 		var door := inside + side
 		_verify(layout.is_open(door) and layout.door_cells.has(door), label + ": doorway cell open")
-		_verify(door.x == 0 or door.y == 0 or door.x == layout.size.x - 1 or door.y == layout.size.y - 1, label + ": doorway in the outer wall")
+		_verify(not layout.is_open(door + side), label + ": doorway in the outer wall")
 		_verify(layout.is_open(inside), label + ": doorway leads inside")
 		inside_cells.append(inside)
 	var reachable := _reachable(layout, inside_cells[0])
