@@ -114,6 +114,10 @@ func _interact() -> void:
 			enter_terminal(target)
 	elif collider.has_meta("breaker_box"):
 		collider.get_meta("breaker_box").operate_breaker()
+	elif collider.has_meta("storage_pool"):
+		var pooled: Terminal = collider.get_meta("storage_pool").take(collider.get_meta("storage_numbers")[hit["shape"]])
+		if pooled.powered:
+			enter_terminal(pooled)
 	elif collider.has_meta("press"):
 		collider.get_meta("press").call()
 	elif collider.has_meta("door"):

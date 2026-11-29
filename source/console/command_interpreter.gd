@@ -20,7 +20,8 @@ func _init(console_node: Console) -> void:
 
 func register(command_name: String, handler: Callable, syntax: String, summary: String) -> void:
 	commands[command_name] = {"handler": handler, "syntax": syntax, "summary": summary}
-	order.append(command_name)
+	if not order.has(command_name):
+		order.append(command_name)
 
 
 func say(text: String, attribute: int = TextBuffer.ATTRIBUTE_NORMAL) -> void:

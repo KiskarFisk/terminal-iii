@@ -101,7 +101,11 @@ The loop centres on handling data, in the manner of TERMINAL.
 
 #### 2.2.1 The archive's data
 
-All of the archive's data exists from the start of the game: simulated terabytes, already stored on specific storage terminals, determined by the seed. Nothing is generated on demand when a work order or request appears; the order refers to data that has been sitting in its place all along.
+All of the archive's data exists from the start of the game: a simulated hundred gigabytes and more, already stored on specific storage terminals, determined by the seed. Nothing is generated on demand when a work order or request appears; the order refers to data that has been sitting in its place all along.
+
+The archive holds everything: it is the archive of one defunct agency, unnamed, that took in records from every source. Its files include government records (census returns, tax ledgers, land registries, court transcripts), the records of corporations and their subsidiaries (payroll, insurance claims, shipping manifests, engineering drawings), scientific telemetry (seismograph, weather station and satellite downlink series), the agency's own project files under code names, partly redacted, and more besides. Every kind of file has its own naming scheme, written as IBM data set names: qualifiers of up to eight letters and digits, each beginning with a letter, joined by full stops, 44 characters at most (`CENSUS.Y1970.REGION14.SCHEDB.A04417.PART003`, `ARGUSMAR.MANIFEST.Y1971.A21551.PART012`, `STN0412.SEISMIC.Y1969.A30873.D187`, `PROJ.KESTREL.ANNEX4.A11902.ROLL07`). A file is one part of a series, and every series carries an accession number, so no two files share a name. Eighteen schemes are drafted (census, tax, land registry, courts, corporations, seismic and weather stations, satellites, the agency's projects with some code names redacted, hospitals, voter rolls, patents, maps, customs, railways, postal service, universities, libraries, meteorology); more can be added.
+
+A storage terminal in the storage halls starts 90–99 % full of its 500 MB, so a building holds some 160 000 to 250 000 files. Every other terminal holding files (§4.1) has 100 MB and starts at most 30 % full. Copies take real space, so making room in the halls means moving or deleting something first.
 
 Every file is in exactly one place unless the player copies it. This makes the difference between moving and copying meaningful: a moved file is gone from where it was, and a copy occupies real capacity on the destination. What further consequences a move has is open (§7).
 
@@ -109,13 +113,13 @@ Every file is in exactly one place unless the player copies it. This makes the d
 
 A minority of transfers within the building run over physical lines, which run through the service tunnels in cable trays (`docs/area_design.md` §7). Before such a transfer can run, the two terminals' lines must be cross-connected by hand with a jumper at a distribution frame in a cable vault (`docs/area_design.md` §12). Such a line follows a route through the areas between the two terminals, and every area on the route must stay powered for the whole transfer. If any area on the route loses power, the transfer breaks, as an aborted operation does in TERMINAL. The player may therefore have to keep a route powered while freeing supply elsewhere (§2.3).
 
-How the other transfers travel, and what can interrupt them, is open (§7).
+The other transfers run over the building's switched network. Such a transfer needs power only, for its whole duration, in the source and destination terminals' areas and in the transmission room serving each of them, the one nearest to it (`docs/area_design.md` §10). If any of these loses power, the transfer breaks. Physical lines keep the stricter rule above: patched by hand, routed, and fragile along their whole length. A broken transfer of either kind restarts from the beginning.
 
 #### 2.2.3 Portable drives
 
 Tape cartridges from the media vaults are a second medium carried by hand: read by mounting them at a tape drive, slower but larger than drives (`docs/area_design.md` §13).
 
-The player can carry a drive, perhaps two, and move data by hand: connect the drive at one terminal, write the files to it, walk it to another terminal and read them off. Writing and reading run at the drive's real rate (§2.2.4); the walk takes as long as the walk. Carrying a drive avoids slow links and unpowered routes. Number of drives, their capacity and interface are open (§7).
+The player has an inventory of three items (drives, tapes, or anything else carried) and can move data by hand: connect the drive at one terminal, write the files to it, walk it to another terminal and read them off. Writing and reading run at the drive's real rate (§2.2.4); the walk takes as long as the walk. Carrying a drive avoids slow links and unpowered routes. Their capacity and interface are open (§7).
 
 #### 2.2.4 Realistic speeds
 
@@ -129,7 +133,20 @@ Rules:
 4. **No compression of time.** Durations are never shortened for pacing. If a file takes nine hours to move over the line it is on, the transfer takes nine hours.
 5. **Paused while closed.** Time does not pass while the program is closed. Running transfers are saved with their progress, paused at exit and resumed on start-up.
 
-Which equipment the facility has, and so its rates, is open (§7). For scale, typical figures for older robust equipment:
+The facility's equipment is of the 1970s, each item a real class of equipment of its kind:
+
+| Equipment | Class | Effective rate | Capacity |
+|---|---|---|---|
+| Switched network (§2.2.2) | 50 kbit/s synchronous packet line | about 5 KB/s | — |
+| Physical line, patched at a frame | 230.4 kbit/s wideband line | about 26 KB/s | — |
+| Line out of the building | 9 600 bit/s leased line | about 960 bytes/s | — |
+| Portable drive (§2.2.3) | Removable disk pack, of the 3330 class | about 500 KB/s | 100 MB |
+| Tape (`docs/area_design.md` §13) | 9-track reel at 1 600 bit/inch | about 120 KB/s, plus 1–2 minutes to rewind | 40 MB |
+| Storage terminal (in the storage halls) | String of drive spindles in a cabinet | about 500 KB/s | 500 MB each |
+
+Files range from about 2 KB (a ledger page) to about 150 MB (a telemetry series); most are 100 KB to 20 MB. A 10 MB file takes about 33 minutes over the network, about 6½ over a patched physical line, about 20 seconds each to write to and read from a disk pack (plus the walk), and about 3 hours to send out of the building. Physical lines are faster but fragile, the network slower but forgiving, and disk packs fastest for the price of carrying them.
+
+For comparison, typical figures for other older equipment:
 
 | Equipment class | Nominal rate | Effective, approximately |
 |---|---|---|
@@ -150,9 +167,9 @@ The building has a power system.
 |---|---|
 | Breaker boxes | Every area has one |
 | Supply | Limited: there is only enough power for some of the areas at once. Each unit is rated alike, so that with every unit on line the supply meets the whole building's load. Each area draws a load set by its kind and floor area (a storage set comes to about 2 kW per storage terminal). A breaker refuses to close when the load it would bring on would exceed the supply: it clunks and its red lamp flashes, and nothing else changes |
-| Daisy chains | Some areas are chained together: a downstream area's breaker is fed through an upstream area, so it can be powered only while the upstream area is. A district's battery and switchgear room heads its chains (`docs/area_design.md` §14) |
+| Daisy chains | Some areas are chained together: a downstream area's breaker is fed through an upstream area, so it can be powered only while the upstream area is. A district's battery and switchgear room heads its chains (`docs/area_design.md` §14). The chains are shown, not guessed: every breaker box carries a FED FROM plate naming the area feeding it, and beside its ON lamp (the area's circuit is live) a SUPPLY lamp, lit while the feeding area is live, so a dark area with a lit SUPPLY lamp needs its own breaker closed and one with a dark SUPPLY lamp is cut off further up. CIRCUITS at the power terminal lists them all |
 | Breakers | Each breaker box has one switch for the whole area, operated in person with E. Switching it off cuts every powered thing in the area at once: fixtures, indicator lamps, terminals (a terminal restarts from a cleared screen when power returns). Turning on power to more areas is a principal means of reaching more of the building. Because supply is limited, switching areas off to free power for others is necessary at points. The player cannot lock themselves out: an area's breaker is inside that area, so the player is always beside it when switching it off and can switch it back on, and any route walked afterwards was walked without that power and can be walked back |
-| Power terminal | Shows power draw and manages power generation (§4.2); it does not switch breakers. It stands in the control room of the plant room, of which every building has exactly one. Commands: UNITS (each unit's rating and state), LOAD (supply, load, reserve and the load of each district), START (a stopped unit released for service) |
+| Power terminal | Shows power draw and manages power generation (§4.2); it does not switch breakers. It stands in the control room of the plant room, of which every building has exactly one. Commands: UNITS (each unit's rating and state), LOAD (supply, load, reserve and the load of each district), START (a stopped unit released for service), CIRCUITS (every chain as an indented tree from its battery room, each area's state and load; or, given an area, its chain alone) |
 | Generation | The plant room holds several generator units, only some running at the start. Starting a unit from the power terminal raises the supply; a unit cannot be started at will: a stopped unit must first be released for service by its release file, decrypted and run at the base terminal (§2.2), and once started takes two hours to come on line: pre-heating (90 minutes), running up (20 minutes), synchronising (10 minutes). It drones from running up onward. Until files exist, units are released only from the development console. A unit tripping off line is the cause of the storyteller's power outages. The source of the power is unstated and nothing (fuel or otherwise) is tracked. The plant room itself is always powered |
 
 The seed determines the chains and the supply. At the start two units are on line; the control room and its chain are live, the battery rooms closed, and further breakers closed in a seeded order, each only where its feeder is live, until the load reaches 85 % of the supply. The storage set starts dark: powering it is something to work toward. In each district, an area is fed directly from the battery room or, at a chance of 35 %, through the nearest area of the district already placed nearer the room.
@@ -320,7 +337,7 @@ Signs carry text without external art: lettering is drawn with the IBM font ROM 
 
 ### 4.1 Placement
 
-There are very many terminals in the building. Certain storage areas hold banks of many terminals, each marked only by a number or similar designation. Nothing on a storage terminal's casing says what data it holds, so the player must remember exactly which terminal accesses what. How terminals are placed relative to the generated layout, and the designation scheme, are open (§7).
+There are very many terminals in the building. Certain storage areas hold banks of many terminals, each marked only by a number or similar designation. Nothing on a storage terminal's casing says what data it holds, so the player must remember exactly which terminal accesses what. Each terminal answers to an identifier, used in commands: a storage terminal to `S` and its painted number (`S0001`), the others to their kind and, where there are several, their area's number: `BASE`, `POWER`, `ENVIRON`, `INDEX`, `TRANS1` and `TRANS2`, `MEDIA`, `DUPL`. Files are worked at any terminal with `DIR`, `COPY`, `MOVE`, `DELETE` and `TRANSFERS`, naming the terminals involved. `DIR` alone lists a terminal's series (a file's name without its last qualifier, which serves as its folder) with their files and sizes; `DIR` and a series lists that series' files; a pattern with `*` or `?` lists the matching files, including the storage terminals in the halls (`docs/area_design.md` §2.4). Listing or deleting a terminal's own files at that terminal needs only its own power; reaching any terminal over the network also needs its transmission room, and a refusal names the room without power.
 
 ### 4.2 Kinds
 
@@ -341,7 +358,7 @@ Special terminals:
 | Index | In the index room, near the control room. Queries the archive's index directly, in more detail than the base terminal (`docs/area_design.md` §11) |
 | Others | Open (§7) |
 
-The base terminal's location hints come from the index in the index room: while that room is unpowered the base terminal cannot locate anything (`INDEX UNAVAILABLE`), and the player falls back on the printed index ledgers there, which are out of date. How much the base terminal reveals about a file's location (an exact terminal, or only an area or a bank) is open (§7).
+The base terminal's location hints come from the index in the index room: while that room is unpowered the base terminal cannot locate anything (`INDEX UNAVAILABLE`), and the player falls back on the printed index ledgers there, which are out of date. `LOCATE` at the base terminal names the area holding a file, and in the storage set its hall; at the index terminal it names the terminal. The search runs through the index a little at a time, reporting matches as it finds them.
 
 ### 4.3 Interaction
 
@@ -463,11 +480,11 @@ terminal-iii/
 | 1 | Goal: whether an ending is added later |
 | 2 | Work: form and frequency of work orders and requests; what completing them yields in the world |
 | 3 | Elements shared with TERMINAL and TERMINAL II, beyond terminal interaction |
-| 4 | Setting: what the archive's data is; where data sent out goes |
+| 4 | Setting: the archive holds everything, under one defunct agency (§2.2.1, decided). Still open: where data sent out goes; the full list of file kinds and their naming schemes |
 | 5 | Whether the player can enter a seed; cell size; room size limits |
 | 6 | Size of the building; number of areas and levels. The building is to be very large |
 | 7 | Terminals: remaining special terminals; set of applications; how much the base terminal reveals about locations |
-| 8 | Terminal placement rules; designation scheme for storage terminals; number of terminals |
+| 8 | Designation scheme: decided (§4.1). Still open: terminal placement rules; number of terminals |
 | 10 | Visual style, lighting, sound |
 | 11 | Hazards: lockdown durations; time to death in gas; further hazards |
 | 12 | Saving |
@@ -477,7 +494,7 @@ terminal-iii/
 | 16 | Wayfinding: how many areas have signs or strips; whether strips glow in dark areas; destination names |
 | 17 | Power: answered — supply, loads, release files and run-up of units (§2.2, §2.3). Still open: the scheme by which release file names are scrambled |
 | 18 | Storyteller: tension model; warning signs; whether its choices are seeded |
-| 19 | Transfers: how non-physical transfers travel and what interrupts them; whether a broken transfer loses all progress |
-| 20 | Equipment: the facility's links, drives and media, and hence its rates; the era they belong to; file sizes |
+| 19 | Transfers: decided (§2.2.2): the switched network needs power at source, destination and a transmission room; a broken transfer restarts |
+| 20 | Equipment: decided (§2.2.4): 1970s classes, their rates and capacities, file sizes |
 | 21 | Data: total size; how files and sets are named and catalogued; consequences of moving rather than copying |
 | 22 | Portable drives: number, capacity, interface |

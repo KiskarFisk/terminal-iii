@@ -1,7 +1,8 @@
 extends Node
 ## Runs the main scene, waits for lighting to settle, saves a screenshot and exits.
 ## Run: godot --path . res://tests/screenshot.tscn -- --seed=N --output=C:/path/image.png [--yaw=DEGREES] [--terminal] [--unpowered] [--breaker] [--noclip]
-## --terminal locks the view to the base terminal and enters HELP. --unpowered switches the area off.
+## --terminal locks the view to the base terminal and enters HELP, or each --command=TEXT given.
+## --unpowered switches the area off.
 ## --breaker stands at the breaker box and presses E.
 ## --noclip opens the development console, enters NOCLIP ON and rises above the ceiling.
 ## --doorway stands before the control room's first unlocked doorway and opens the door
@@ -10,13 +11,16 @@ extends Node
 ## tunnel on level 0, looking along it.
 ## --storage stands in the first hall of the storage set, looking down the aisle. --hand-lamp
 ## switches the hand lamp on. --plant stands on the plant room's walkway, looking along the
-## generating sets; --power-terminal locks the view to the power terminal and enters UNITS and LOAD. --suppression stands at
+## generating sets; --power-terminal locks the view to the power terminal and enters CIRCUITS. --suppression stands at
 ## the end of a row of cylinders in the first fire suppression plant. --climate stands at the end
 ## of the first air handling unit in the climate plant. --kind=NAME stands just inside the first
 ## doorway of the first area of that kind, looking in (turned by --yaw). --lift stands before the
-## first lift as its doors open; --lift-car stands in its car.
+## first lift as its doors open; --lift-car stands in its car. --storage-terminal powers the
+## storage set, presses E at its first terminal and enters DIR.
 
 const SETTLE_FRAMES := 90
+## Frames to wait with --command, for slow output to finish.
+const COMMAND_FRAMES := 900
 
 
 func _ready() -> void:
@@ -127,8 +131,7 @@ func _ready() -> void:
 			var terminal: Terminal = area.terminals[0]
 			main.player.global_position = terminal.global_position + terminal.global_basis.z * 1.0
 			main.player.enter_terminal(terminal)
-			terminal.console.submit_text("UNITS")
-			terminal.console.submit_text("LOAD")
+			terminal.console.submit_text("CIRCUITS")
 	if OS.get_cmdline_user_args().has("--suppression"):
 		# At the end of the first fire suppression plant's first row of cylinders, looking along it.
 		var plant: Dictionary = main.plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "fire_suppression")[0]
@@ -169,6 +172,26 @@ func _ready() -> void:
 		main.player.camera.rotation.x = 0.05
 		main.building.update_now()
 		lift.request(lift.stops[0])
+	if OS.get_cmdline_user_args().has("--storage-terminal"):
+		# Power the storage set, stand at its first terminal, press E there and list its files.
+		var storage: Dictionary = main.plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "storage_set")[0]
+		var id: int = storage["id"]
+		while id >= 0:
+			main.building.power.closed[id] = true
+			id = main.building.power.feeder[id]
+		main.building.power.changed.emit()
+		var layout := AreaLayout.for_area(main.plan, storage, storage["level"])
+		var first: Dictionary = layout.storage_terminals[0]
+		var facing := Vector3(sin(first["yaw"]), 0.0, cos(first["yaw"]))
+		main.player.global_position = main.building.area_origin(storage, storage["level"]) + first["position"] + facing * 0.9
+		main.player.rotation.y = first["yaw"]
+		main.player.camera.rotation.x = -0.6
+		main.building.update_now()
+		for i in 10:
+			await get_tree().physics_frame
+		main.player._interact()
+		if main.player.terminal != null:
+			main.player.terminal.console.submit_text("DIR")
 	if OS.get_cmdline_user_args().has("--hand-lamp"):
 		main.player.hand_lamp.visible = true
 	if OS.get_cmdline_user_args().has("--unpowered"):
@@ -187,8 +210,15 @@ func _ready() -> void:
 		print("AREA POWERED AFTER E: %s" % main.area.powered)
 	if OS.get_cmdline_user_args().has("--terminal"):
 		main.player.enter_terminal(main.base_terminal)
-		main.base_terminal.console.submit_text("HELP")
-	for i in SETTLE_FRAMES:
+		var typed := false
+		for argument in OS.get_cmdline_user_args():
+			if argument.begins_with("--command="):
+				main.base_terminal.console.submit_text(argument.trim_prefix("--command="))
+				typed = true
+		if not typed:
+			main.base_terminal.console.submit_text("HELP")
+	var waiting := COMMAND_FRAMES if Array(OS.get_cmdline_user_args()).any(func(a: String) -> bool: return a.begins_with("--command=")) else SETTLE_FRAMES
+	for i in waiting:
 		await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png(output)
 	print("SCREENSHOT SAVED: " + output)

@@ -21,6 +21,8 @@ var startup_lines: Array = []
 var console := Console.new()
 var interpreter: CommandInterpreter
 var powered := true
+## False for a terminal of a storage hall's pool, which stands in the hall's own instanced casing.
+var with_casing := true
 
 var _screen_viewport := SubViewport.new()
 var _display := DisplayController.new()
@@ -142,7 +144,8 @@ static func screen_quad(material: Material) -> MeshInstance3D:
 
 
 func _build_model() -> void:
-	add_casing(self).set_meta("terminal", self)
+	if with_casing:
+		add_casing(self).set_meta("terminal", self)
 
 	var screen_material := _screen_material
 	screen_material.albedo_color = Color.BLACK
@@ -172,3 +175,12 @@ static func phosphor_colour(phosphor: String) -> Color:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(DisplayController.PHOSPHOR_PATH))
 	var rgb: Array = parsed["phosphors"][phosphor]["linear_rgb"]
 	return Color(rgb[0], rgb[1], rgb[2]).linear_to_srgb()
+
+
+## Becomes another terminal: a pooled screen moved to a storage terminal starts afresh as that one.
+func reassign(new_designation: String, lines: Array) -> void:
+	designation = new_designation
+	console.designation = new_designation
+	startup_lines = lines
+	if powered:
+		_start()

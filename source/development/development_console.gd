@@ -27,6 +27,7 @@ func _ready() -> void:
 	_register("SEED", _command_seed, "SEED [N|RANDOM]", "DISPLAY THE BUILDING SEED, OR GENERATE THE BUILDING AGAIN FROM SEED N OR A RANDOM SEED")
 	_register("FOG", _command_fog, "FOG [ON|OFF]", "TOGGLE THE FOG THROUGHOUT THE BUILDING")
 	_register("UNIT", _command_unit, "UNIT N RELEASE|ONLINE", "RELEASE GENERATING UNIT N FOR SERVICE, OR BRING IT ON LINE AT ONCE")
+	_register("FREEPOWER", _command_free_power, "FREEPOWER [ON|OFF]", "TOGGLE FREE POWER: ANY BREAKER CLOSES AND LIGHTS ITS AREA, WHATEVER THE SUPPLY OR FEED")
 
 	_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_panel.custom_minimum_size = Vector2(0, 360)
@@ -166,3 +167,13 @@ func _command_unit(arguments: PackedStringArray) -> String:
 	else:
 		power.bring_on_line(number)
 	return "UNIT %d %s" % [number, power.unit_state(power.unit(number))]
+
+
+func _command_free_power(arguments: PackedStringArray) -> String:
+	if arguments.is_empty():
+		power.unlimited = not power.unlimited
+	elif arguments[0].to_upper() in ["ON", "OFF"]:
+		power.unlimited = arguments[0].to_upper() == "ON"
+	else:
+		return "SYNTAX: " + commands["FREEPOWER"]["syntax"]
+	return "FREEPOWER " + ("ON" if power.unlimited else "OFF")

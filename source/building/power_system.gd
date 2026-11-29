@@ -38,6 +38,12 @@ var closed := {}
 ## {"number", "state" ("STOPPED", "STARTING", "ON LINE"), "released", "stage", "remaining"}.
 var units: Array[Dictionary] = []
 var unit_capacity := 0.0
+## Development only: breakers close regardless of supply, and an area is live whenever its own
+## breaker is closed, whatever feeds it.
+var unlimited := false:
+	set(value):
+		unlimited = value
+		changed.emit()
 
 var _children := {}
 
@@ -109,7 +115,7 @@ func _add_units(plant: Dictionary) -> void:
 func live(id: int) -> bool:
 	if not closed.has(id):
 		return true
-	return closed[id] and (feeder[id] < 0 or live(feeder[id]))
+	return closed[id] and (unlimited or feeder[id] < 0 or live(feeder[id]))
 
 
 func has_breaker(id: int) -> bool:
@@ -140,7 +146,7 @@ func operate(id: int) -> bool:
 
 
 func _try_close(id: int) -> bool:
-	if load_now() + _load_brought_on(id) > supply():
+	if not unlimited and load_now() + _load_brought_on(id) > supply():
 		return false
 	closed[id] = true
 	return true
@@ -233,6 +239,8 @@ func attach_terminal(terminal: Node) -> void:
 	interpreter.register("UNITS", func(_a: Array[String]) -> String: return _report_units(interpreter), "UNITS", "REPORT THE STATE OF EACH GENERATING UNIT")
 	interpreter.register("LOAD", func(_a: Array[String]) -> String: return _report_load(interpreter), "LOAD", "REPORT SUPPLY, LOAD AND THE LOAD OF EACH DISTRICT")
 	interpreter.register("START", func(a: Array[String]) -> String: return _start_command(a), "START UNIT", "START A STOPPED UNIT RELEASED FOR SERVICE")
+	interpreter.register("CIRCUITS", func(a: Array[String]) -> String: return _circuits_command(interpreter, a), "CIRCUITS [AREA]",
+		"LIST EVERY CIRCUIT AND WHAT FEEDS IT, OR TRACE ONE AREA'S CHAIN")
 
 
 func _report_units(interpreter: RefCounted) -> String:
@@ -275,3 +283,49 @@ func _start_command(arguments: Array[String]) -> String:
 static func _clock(seconds: float) -> String:
 	var whole := int(seconds)
 	return "%02d:%02d:%02d" % [whole / 3600, (whole / 60) % 60, whole % 60]
+
+
+## Whether the area feeding this one is live (the plant feeds the battery rooms and is always live).
+func supplied(id: int) -> bool:
+	return not feeder.has(id) or feeder[id] < 0 or live(feeder[id])
+
+
+## What feeds an area, as its breaker box's plate names it.
+func feeder_name(id: int) -> String:
+	return "PLANT ROOM" if feeder[id] < 0 else plan.areas[feeder[id]]["designation"]
+
+
+## The chains as an indented tree from each battery room, each area's state and load; or, given an
+## area's designation, its chain from the battery room down to it.
+func _circuits_command(interpreter: RefCounted, arguments: Array[String]) -> String:
+	if not arguments.is_empty():
+		var wanted := " ".join(arguments).to_upper()
+		var found := plan.areas.filter(func(a: Dictionary) -> bool: return a["designation"] == wanted and feeder.has(a["id"]))
+		if found.is_empty():
+			return "NO SUCH CIRCUIT: %s." % wanted
+		var chain: Array[int] = []
+		var id: int = found[0]["id"]
+		while id >= 0:
+			chain.push_front(id)
+			id = feeder[id]
+		interpreter.say("PLANT ROOM")
+		for depth in chain.size():
+			interpreter.say(_circuit_line(chain[depth], depth + 1))
+		return ""
+	interpreter.say("CIRCUIT                     STATE      LOAD")
+	for room in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room"):
+		var stack: Array = [[room["id"], 0]]
+		while not stack.is_empty():
+			var entry: Array = stack.pop_back()
+			interpreter.say(_circuit_line(entry[0], entry[1]))
+			var below: Array = _children[entry[0]].duplicate()
+			below.reverse()
+			for child: int in below:
+				stack.append([child, entry[1] + 1])
+	return ""
+
+
+func _circuit_line(id: int, depth: int) -> String:
+	var state := "LIVE" if live(id) else ("OPEN" if not closed[id] else "NO SUPPLY")
+	var indented: String = ("  ".repeat(depth) + plan.areas[id]["designation"]).left(27)
+	return "%-27s %-9s %5s" % [indented, state, "%d KW" % load[id] if live(id) else "-"]

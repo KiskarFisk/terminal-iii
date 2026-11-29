@@ -58,9 +58,8 @@ static func _add_fog(area: Area, layout: AreaLayout) -> void:
 
 ## Storage terminals, instanced hall by hall: one mesh per part of the casing for the whole hall,
 ## and one body holding every desk's collision. Every screen shows the same dim phosphor glow,
-## on the area's circuit (docs/area_design.md section 2.4).
-## ponytail: no live display pipelines yet; give the nearest terminals a shared pool of them when
-## storage terminals hold data.
+## on the area's circuit (docs/area_design.md section 2.4); a StoragePool moves working terminals onto
+## the ones nearest the player.
 static func _add_storage_terminals(area: Area, layout: AreaLayout) -> void:
 	if layout.storage_terminals.is_empty():
 		return
@@ -78,6 +77,8 @@ static func _add_storage_terminals(area: Area, layout: AreaLayout) -> void:
 	var collision := BoxShape3D.new()
 	collision.size = Terminal.COLLISION_SIZE
 
+	var pool := StoragePool.new()
+	area.storage_pool = pool
 	var halls := {}
 	for terminal in layout.storage_terminals:
 		halls.get_or_add(terminal["hall"], []).append(terminal)
@@ -94,13 +95,21 @@ static func _add_storage_terminals(area: Area, layout: AreaLayout) -> void:
 		screens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		screens.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		area.add_child(screens)
+		# One body per hall; the shape the player faces tells which terminal it is.
 		var body := StaticBody3D.new()
-		for placement: Dictionary in placements:
+		var numbers: Array[int] = []
+		for i in placements.size():
+			var placement: Dictionary = placements[i]
 			var shape := CollisionShape3D.new()
 			shape.shape = collision
 			shape.transform = Transform3D(Basis(Vector3.UP, placement["yaw"]), placement["position"]).translated_local(Terminal.COLLISION_CENTRE)
 			body.add_child(shape)
+			numbers.append(placement["number"])
+			pool.placements[placement["number"]] = {"position": placement["position"], "yaw": placement["yaw"], "screens": screens.multimesh, "index": i}
+		body.set_meta("storage_pool", pool)
+		body.set_meta("storage_numbers", numbers)
 		area.add_child(body)
+	area.add_child(pool)
 
 
 ## One mesh drawn at every placement ({ "position", "yaw" }), offset by the given transform.
@@ -355,6 +364,17 @@ static func _add_breaker_box(area: Area, beside_exit: Dictionary) -> void:
 	breaker_box.add_child(overload)
 	area.overload_lamp = overload.mesh.material
 	area.overload_lamp.emission_energy_multiplier = 0.0
+	# The SUPPLY lamp is lit while the area feeding this one is live, whether or not this breaker is
+	# closed: it is on the incoming side, not the area's circuit.
+	var supply := _box(Vector3(0.03, 0.03, 0.02), Color(1.0, 0.75, 0.2), 0.001)
+	supply.position = Vector3(0.1, 0.06, -0.07)
+	supply.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	breaker_box.add_child(supply)
+	area.supply_lamp = supply.mesh.material
+	area.supply_lamp.emission_energy_multiplier = 0.0
+	for label in [["ON", 0.18], ["OVERLOAD", 0.12], ["SUPPLY", 0.06]]:
+		breaker_label(breaker_box, label[0], Vector3(0.03, label[1], -0.061), 0.012)
+	area.breaker_box = breaker_box
 	area.breaker_sound = AudioStreamPlayer3D.new()
 	area.breaker_sound.stream = _clunk_stream()
 	area.breaker_sound.unit_size = 2.0
@@ -369,6 +389,15 @@ static func _add_breaker_box(area: Area, beside_exit: Dictionary) -> void:
 	shape.shape = box_shape
 	body.add_child(shape)
 	breaker_box.add_child(body)
+
+
+## Lettering on the face of a breaker box (whose local -Z faces into the area), centred on `at`;
+## on a pale plate where `plate` is set.
+static func breaker_label(breaker_box: Node3D, text: String, at: Vector3, glyph_height: float, plate := false) -> void:
+	var panel := Sign.make(text, glyph_height, Color(0.08, 0.08, 0.08), Color(0.86, 0.85, 0.8) if plate else Color(0, 0, 0, 0))
+	panel.position = at
+	panel.rotation.y = PI
+	breaker_box.add_child(panel)
 
 
 static func _add_base_terminal(area: Area, layout: AreaLayout) -> void:

@@ -140,7 +140,7 @@ Hall, junction and hall lie in a straight line, so a column of halls is one long
 
 | Subject | Consequence |
 |---|---|
-| Terminal screens | A set holds several hundred terminals; one display pipeline each (about 5 MB of video memory) is too much. Storage terminals share a small pool of live pipelines, assigned to the terminals nearest the player; the others show a dim phosphor glow until approached. Built so far: the glow only, as storage terminals hold nothing yet to display; the pool comes with data and terminals |
+| Terminal screens | A set holds several hundred terminals; one display pipeline each (about 5 MB of video memory) is too much. Storage terminals share a small pool of live pipelines, assigned to the terminals nearest the player; the others show a dim phosphor glow until approached. As built: a pool of six working terminals is moved onto the storage terminals nearest the player, each starting afresh as the terminal it stands at, its instanced dim screen hidden meanwhile; the terminal in use is never moved, and pressing E at any storage terminal brings a pool terminal to it at once |
 | Terminal models | Instanced hall by hall (one mesh per part of the casing for each hall), so several hundred cost a few dozen draw calls |
 | Streaming unit | The hall, not the whole set. Built so far: the whole set at once, which the instancing keeps cheap; streaming by hall is to follow if building a set causes a hitch |
 

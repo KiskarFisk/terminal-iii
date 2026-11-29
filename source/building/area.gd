@@ -26,9 +26,14 @@ var blinking: Array[StandardMaterial3D] = []
 var breaker_handle: Node3D
 ## The breaker box's red lamp, flashed when the breaker refuses to close, and its sound.
 var overload_lamp: StandardMaterial3D
+## The SUPPLY lamp, lit while the area feeding this one is live, and the box itself.
+var supply_lamp: StandardMaterial3D
+var breaker_box: Node3D
 var breaker_sound: AudioStreamPlayer3D
 ## Generating set number -> {"lamps": [run, standby, trip] materials, "sound": player}.
 var generators := {}
+## The live screens of a storage set's terminals, in a storage set.
+var storage_pool: StoragePool
 
 var _blink_wait := 0.0
 
@@ -97,3 +102,14 @@ func show_unit(number: int, state: String, stage: int) -> void:
 		material.emission_energy_multiplier = 3.0 if lit[i] else 0.0
 		material.albedo_color = material.emission if lit[i] else material.emission.darkened(0.8)
 	parts["sound"].stream_paused = not (state == "ON LINE" or (state == "STARTING" and stage > 0))
+
+
+func set_supply(on: bool) -> void:
+	if supply_lamp != null:
+		supply_lamp.emission_energy_multiplier = 3.0 if on else 0.0
+
+
+## The plate on the breaker box naming the area that feeds this one.
+func label_feeder(feeder: String) -> void:
+	if breaker_box != null:
+		AreaBuilder.breaker_label(breaker_box, "FED FROM\n" + feeder, Vector3(0.0, -0.2, -0.062), 0.016, true)

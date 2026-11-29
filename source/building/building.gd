@@ -19,6 +19,8 @@ var plan: BuildingPlan
 var player: Node3D
 ## Breakers, chains, load and generation (design specification section 2.3).
 var power: PowerSystem
+## The archive's files and the transfers between terminals (design specification section 2.2).
+var archive: Archive
 ## "id:level" -> Area node, for the areas built at present.
 var built := {}
 ## Doorway index -> SlidingDoor, for doorways with an area built on either side.
@@ -35,6 +37,8 @@ func _init(building_plan: BuildingPlan) -> void:
 	power = PowerSystem.new(plan)
 	add_child(power)
 	power.changed.connect(_refresh_power)
+	archive = Archive.new(plan, power)
+	add_child(archive)
 
 
 ## The lifts stand from the start, whether or not their core is built: each holds its own state.
@@ -122,8 +126,15 @@ func _build(area: Dictionary, level: int) -> void:
 	var id: int = area["id"]
 	node.breaker_operated.connect(func() -> void: _operate_breaker(id, node))
 	for terminal in node.terminals:
+		if Archive.TERMINAL_PREFIX.has(area["kind"]):
+			archive.attach_terminal(terminal, Archive.identifier_for(area))
 		if terminal.designation == "POWER TERMINAL":
 			power.attach_terminal(terminal)
+	if node.storage_pool != null:
+		node.storage_pool.player = player
+		node.storage_pool.archive = archive
+	if power.has_breaker(id):
+		node.label_feeder(power.feeder_name(id))
 	built[_key(area, level)] = node
 	_show_power(id, node)
 
@@ -151,6 +162,7 @@ func _refresh_power() -> void:
 func _show_power(id: int, node: Area) -> void:
 	node.set_breaker(power.closed.get(id, true))
 	node.set_powered(power.live(id))
+	node.set_supply(power.supplied(id))
 	for unit in power.units:
 		node.show_unit(unit["number"], unit["state"], unit["stage"])
 
