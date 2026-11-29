@@ -8,12 +8,15 @@ var failures := 0
 
 
 func _init() -> void:
+	var lifts := 0
 	for seed_value in range(40):
 		var plan := BuildingPlan.generate(seed_value)
+		lifts += _verify_lifts(plan, "seed %d" % seed_value)
 		for area in plan.areas:
 			var levels: Array = range(area["level"], area["level"] + area["levels"]) if area["kind"] == "stair_core" else [area["level"]]
 			for level: int in levels:
 				_verify_area(plan, area, level, "seed %d %s level %d" % [seed_value, area["designation"], level])
+	_verify(lifts > 0, "some cores hold lifts")
 	print("BUILDING AREAS TEST: %s" % ("PASSED" if failures == 0 else "FAILED (%d)" % failures))
 	quit(failures)
 
@@ -104,3 +107,24 @@ func _verify(condition: bool, description: String) -> void:
 	if not condition:
 		failures += 1
 		print("FAILED: " + description)
+
+
+## Every lift: inside its core, clear of the stair well and of each other, before an open lobby
+## row on every level, stopping at least at the core's lowest and highest levels.
+func _verify_lifts(plan: BuildingPlan, label: String) -> int:
+	var count := 0
+	for core in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "stair_core"):
+		var placements := AreaLayout.core_placements(plan, core)
+		var taken: Dictionary = placements["stair"]["cells"].duplicate()
+		for lift: Dictionary in placements["lifts"]:
+			count += 1
+			var stops: Array = lift["stops"]
+			_verify(stops.size() >= 2 and stops.front() == core["level"] and stops.back() == core["level"] + core["levels"] - 1, label + ": lift stops at the ends of its core")
+			for cell in AreaLayout._rect_cells(lift["cells"]):
+				_verify(not taken.has(cell), label + ": lift shaft clear of the stair and other shafts")
+				taken[cell] = true
+			for level in range(core["level"], core["level"] + core["levels"]):
+				var layout := AreaLayout.for_area(plan, core, level)
+				for cell in AreaLayout._lobby_row(lift["cells"], lift["front"]):
+					_verify(layout.is_open(cell) and not layout.open_below.has(cell), label + ": lobby before the lift on level %d" % level)
+	return count

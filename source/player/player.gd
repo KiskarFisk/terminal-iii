@@ -114,6 +114,8 @@ func _interact() -> void:
 			enter_terminal(target)
 	elif collider.has_meta("breaker_box"):
 		collider.get_meta("breaker_box").operate_breaker()
+	elif collider.has_meta("press"):
+		collider.get_meta("press").call()
 	elif collider.has_meta("door"):
 		collider.get_meta("door").use()
 

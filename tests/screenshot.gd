@@ -13,7 +13,8 @@ extends Node
 ## generating sets; --power-terminal locks the view to the power terminal and enters UNITS and LOAD. --suppression stands at
 ## the end of a row of cylinders in the first fire suppression plant. --climate stands at the end
 ## of the first air handling unit in the climate plant. --kind=NAME stands just inside the first
-## doorway of the first area of that kind, looking in (turned by --yaw).
+## doorway of the first area of that kind, looking in (turned by --yaw). --lift stands before the
+## first lift as its doors open; --lift-car stands in its car.
 
 const SETTLE_FRAMES := 90
 
@@ -152,6 +153,22 @@ func _ready() -> void:
 		main.player.rotation.y = atan2(along.x, along.z) + PI
 		main.player.camera.rotation.x = 0.12
 		main.building.update_now()
+	if OS.get_cmdline_user_args().has("--lift") or OS.get_cmdline_user_args().has("--lift-car"):
+		# Before the first lift at its lowest stop, its core powered, the doors opening on a call
+		# (or, with --lift-car, standing in the car looking out).
+		var lift: Lift = main.building.lifts[0]
+		var id: int = lift.get_meta("core")
+		while id >= 0:
+			main.building.power.closed[id] = true
+			id = main.building.power.feeder[id]
+		main.building.power.changed.emit()
+		var floor_y: float = lift.stops[0] * BuildingPlan.STOREY_HEIGHT
+		var inside := OS.get_cmdline_user_args().has("--lift-car")
+		main.player.global_position = lift.to_global(Vector3(0.3, floor_y, -0.6 if inside else 3.2))
+		main.player.rotation.y = lift.rotation.y + (PI + 0.35 if inside else 0.0)
+		main.player.camera.rotation.x = 0.05
+		main.building.update_now()
+		lift.request(lift.stops[0])
 	if OS.get_cmdline_user_args().has("--hand-lamp"):
 		main.player.hand_lamp.visible = true
 	if OS.get_cmdline_user_args().has("--unpowered"):

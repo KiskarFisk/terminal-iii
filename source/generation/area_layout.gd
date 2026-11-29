@@ -744,8 +744,46 @@ static func generate_core(plan: BuildingPlan, core: Dictionary, level: int) -> A
 	layout._open_cells(Vector2i(1, 1), size - Vector2i(2, 2))
 	layout.room_cells.append(Rect2i(Vector2i.ONE, size - Vector2i(2, 2)))
 
-	# The stair is placed the same way on every level, from the core alone, clear of every
-	# doorway on every level the core serves.
+	# The stair and the lifts are placed the same way on every level, from the core alone.
+	var placements := core_placements(plan, core)
+	var placement: Dictionary = placements["stair"]
+	for lift: Dictionary in placements["lifts"]:
+		for cell in _rect_cells(lift["cells"]):
+			layout._lift_cells[cell] = true
+	layout._build_stair(placement, index, count, level, core["designation"])
+	layout._build_lift_shafts(placements["lifts"], index, count, level)
+
+	var well: Dictionary = placement["cells"]
+	for z in range(3, size.y - 1, HALL_FIXTURE_SPACING):
+		for x in range(3, size.x - 1, HALL_FIXTURE_SPACING):
+			var corner_cells := [Vector2i(x, z), Vector2i(x - 1, z - 1)]
+			if not corner_cells.any(func(c: Vector2i) -> bool: return well.has(c) or layout._lift_cells.has(c)):
+				layout.fixtures.append({"position": layout._metres(Vector2(x, z)), "energy": 0.9})
+	layout._apply_exits(plan.exits_for(core, level))
+	return layout
+
+
+## Lifts (docs/area_design.md section 6.4). Some cores hold one or two lifts beside the stair:
+## each a shaft of 2 x 2 cells with its back against a wall of the core and its doors facing the
+## lobby, rising through every level of the core. A lift stops at the core's lowest and highest
+## levels, and at each level between at a chance; elsewhere its shaft front is a blank wall.
+const LIFT_CHANCE := 0.5
+const LIFT_PAIR_CHANCE := 0.3
+const LIFT_STOP_CHANCE := 0.7
+## Width and height of the landing opening in the shaft front.
+const LIFT_OPENING := Vector2(1.1, 2.2)
+
+## Cells of the lift shafts on this level of a core.
+var _lift_cells := {}
+
+
+## The keep-clear cells of a core (inside every doorway on every level, and beside the first
+## doorway for the breaker box), its stair placement, and its lifts:
+## {"stair": placement, "lifts": [{"cells": Rect2i, "front": Vector2i, "stops": [levels]}]}.
+static func core_placements(plan: BuildingPlan, core: Dictionary) -> Dictionary:
+	var layout := AreaLayout.new()
+	layout._begin(0, core["footprint"].size)
+	var count: int = core["levels"]
 	var keep_clear := {}
 	for core_level in range(core["level"], core["level"] + count):
 		var wanted := plan.exits_for(core, core_level)
@@ -754,18 +792,109 @@ static func generate_core(plan: BuildingPlan, core: Dictionary, level: int) -> A
 			keep_clear[inside] = true
 			if i == 0:
 				keep_clear[inside + Vector2i(-wanted[i]["side"].y, wanted[i]["side"].x)] = true
-	var placement := layout._choose_stair_placement(hash([plan.seed_value, core["id"], "stair"]), keep_clear)
-	layout._build_stair(placement, index, count, level, core["designation"])
+	var stair := layout._choose_stair_placement(hash([plan.seed_value, core["id"], "stair"]), keep_clear)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([plan.seed_value, core["id"], "lifts"])
+	var lifts: Array[Dictionary] = []
+	if count < 2 or rng.randf() >= LIFT_CHANCE:
+		return {"stair": stair, "lifts": lifts}
+	# The cells before the near end of the stair stay clear, two deep, as the way onto it.
+	var blocked: Dictionary = stair["cells"].duplicate()
+	for cell in keep_clear:
+		blocked[cell] = true
+	for i in 2:
+		for j in 2:
+			blocked[layout._stair_cell(stair, Vector2(0.625 + 1.25 * i, 5.625 + 1.25 * j))] = true
+	var pair := rng.randf() < LIFT_PAIR_CHANCE
+	var candidates := layout._lift_candidates(4 if pair else 2, blocked, stair["cells"])
+	if candidates.is_empty() and pair:
+		pair = false
+		candidates = layout._lift_candidates(2, blocked, stair["cells"])
+	if candidates.is_empty():
+		return {"stair": stair, "lifts": lifts}
+	var group: Dictionary = candidates[rng.randi_range(0, candidates.size() - 1)]
+	var along := Vector2i(absi(group["front"].y), absi(group["front"].x))
+	for k in (2 if pair else 1):
+		var stops: Array[int] = []
+		for stop_level in range(core["level"], core["level"] + count):
+			if stop_level == core["level"] or stop_level == core["level"] + count - 1 or rng.randf() < LIFT_STOP_CHANCE:
+				stops.append(stop_level)
+		lifts.append({"cells": Rect2i(group["cells"].position + along * 2 * k, Vector2i(2, 2)), "front": group["front"], "stops": stops})
+	return {"stair": stair, "lifts": lifts}
 
-	var well: Dictionary = placement["cells"]
-	for z in range(3, size.y - 1, HALL_FIXTURE_SPACING):
-		for x in range(3, size.x - 1, HALL_FIXTURE_SPACING):
-			if not well.has(Vector2i(x, z)) and not well.has(Vector2i(x - 1, z - 1)):
-				layout.fixtures.append({"position": layout._metres(Vector2(x, z)), "energy": 0.9})
-	layout._apply_exits(plan.exits_for(core, level))
-	return layout
+
+## Every place for a group of shafts `width` cells along a wall of the core and two deep, its back
+## against the wall, clear of the blocked cells, with a lobby row before it clear of the stair well.
+func _lift_candidates(width: int, blocked: Dictionary, well: Dictionary) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var interior := Rect2i(Vector2i.ONE, size - Vector2i(2, 2))
+	for front: Vector2i in DIRECTIONS:
+		var extent := Vector2i(width, 2) if front.y != 0 else Vector2i(2, width)
+		for z in range(1, size.y - 1 - extent.y + 1):
+			for x in range(1, size.x - 1 - extent.x + 1):
+				var rect := Rect2i(Vector2i(x, z), extent)
+				var against_wall := (front == Vector2i(0, 1) and z == 1) or (front == Vector2i(0, -1) and rect.end.y == size.y - 1) \
+					or (front == Vector2i(1, 0) and x == 1) or (front == Vector2i(-1, 0) and rect.end.x == size.x - 1)
+				if not against_wall or _rect_cells(rect).any(func(c: Vector2i) -> bool: return blocked.has(c)):
+					continue
+				if _lobby_row(rect, front).all(func(c: Vector2i) -> bool: return interior.has_point(c) and not well.has(c)):
+					result.append({"cells": rect, "front": front})
+	return result
 
 
+## The row of cells just before the front of a shaft group.
+static func _lobby_row(rect: Rect2i, front: Vector2i) -> Array[Vector2i]:
+	var row: Array[Vector2i] = []
+	for cell in _rect_cells(rect):
+		if not rect.has_point(cell + front):
+			row.append(cell + front)
+	return row
+
+
+static func _rect_cells(rect: Rect2i) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for z in range(rect.position.y, rect.end.y):
+		for x in range(rect.position.x, rect.end.x):
+			cells.append(Vector2i(x, z))
+	return cells
+
+
+## The shafts on this level: no floor (but in the pit, on the lowest level) and no ceiling (but at
+## the top), walled off from the lobby and from each other; on a level where a lift stops, its
+## front has the landing opening, where the lift's own doors stand.
+func _build_lift_shafts(lifts: Array, index: int, count: int, level: int) -> void:
+	var s := cell_size
+	var height := wall_height
+	var interior := Rect2i(Vector2i.ONE, size - Vector2i(2, 2))
+	for lift: Dictionary in lifts:
+		var rect: Rect2i = lift["cells"]
+		var front: Vector2i = lift["front"]
+		for cell in _rect_cells(rect):
+			if index > 0:
+				open_below[cell] = true
+			if index < count - 1:
+				open_above[cell] = true
+			for direction: Vector2i in DIRECTIONS:
+				var next := cell + direction
+				# Ring walls are the core's own; between two shafts, one divider from the lower side.
+				if rect.has_point(next) or not interior.has_point(next) or (_lift_cells.has(next) and direction.x + direction.y < 0):
+					continue
+				if direction == front and lift["stops"].has(level):
+					continue
+				var edge := (Vector2(cell) + Vector2(0.5, 0.5) + Vector2(direction) * 0.5) * s
+				solids.append({"centre": Vector3(edge.x, height * 0.5, edge.y), "size": Vector3(s + 0.1, height, 0.1),
+					"yaw": PI / 2.0 if direction.x != 0 else 0.0, "colour": wall_colour})
+		if not lift["stops"].has(level):
+			continue
+		# The front at a stop: a wall either side of the opening and a header above it.
+		var centre := (Vector2(rect.get_center()) + Vector2(front) * 1.0) * s
+		var across := Vector2(absi(front.y), absi(front.x))
+		var yaw := PI / 2.0 if front.x != 0 else 0.0
+		var side_width := (2.0 * s - LIFT_OPENING.x) * 0.5
+		for sign_of in [-1.0, 1.0]:
+			var middle: Vector2 = centre + across * sign_of * (LIFT_OPENING.x + side_width) * 0.5
+			solids.append({"centre": Vector3(middle.x, height * 0.5, middle.y), "size": Vector3(side_width + 0.05, height, 0.1), "yaw": yaw, "colour": wall_colour})
+		solids.append({"centre": Vector3(centre.x, (LIFT_OPENING.y + height) * 0.5, centre.y), "size": Vector3(LIFT_OPENING.x, height - LIFT_OPENING.y, 0.1), "yaw": yaw, "colour": wall_colour})
 ## Canonical frame to the core: rotation by quarter turns, then shifted so the well's corner is
 ## at `origin` (metres). Yaw of the matching node rotation is -quarter_turns * 90 degrees.
 static func _stair_rotate(point: Vector2, quarter_turns: int) -> Vector2:
@@ -874,7 +1003,7 @@ func _build_stair(placement: Dictionary, index: int, count: int, level: int, des
 	for side in [[-0.625, -0.06, -PI / 2.0], [STAIR_WELL.x + 0.625, STAIR_WELL.x + 0.06, PI / 2.0]]:
 		var beside := _stair_cell(placement, Vector2(side[0], STAIR_WELL.y - 0.625))
 		var interior := beside.x >= 1 and beside.y >= 1 and beside.x <= size.x - 2 and beside.y <= size.y - 2
-		if interior and not well.has(beside):
+		if interior and not well.has(beside) and not _lift_cells.has(beside):
 			signs.append({"text": "LEVEL %d\n%s" % [level, designation], "position": at.call(Vector2(side[1], STAIR_WELL.y - 0.9), 1.65),
 				"yaw": yaw + side[2], "glyph_height": 0.16, "ink": Color(0.92, 0.8, 0.2), "background": Color(0.1, 0.1, 0.1), "board": true})
 			break

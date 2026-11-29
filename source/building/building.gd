@@ -23,6 +23,8 @@ var power: PowerSystem
 var built := {}
 ## Doorway index -> SlidingDoor, for doorways with an area built on either side.
 var doors := {}
+## The lifts of every core.
+var lifts: Array[Lift] = []
 
 var _since_update := 0.0
 
@@ -33,6 +35,24 @@ func _init(building_plan: BuildingPlan) -> void:
 	power = PowerSystem.new(plan)
 	add_child(power)
 	power.changed.connect(_refresh_power)
+
+
+## The lifts stand from the start, whether or not their core is built: each holds its own state.
+func _ready() -> void:
+	var cell_size := AreaLayout.new().cell_size
+	for core in plan.areas:
+		if core["kind"] != "stair_core":
+			continue
+		for placement: Dictionary in AreaLayout.core_placements(plan, core)["lifts"]:
+			var lift := Lift.new(placement["stops"])
+			var centre := Vector2(placement["cells"].get_center()) * cell_size
+			lift.position = area_origin(core, 0) + Vector3(centre.x, 0.0, centre.y)
+			lift.rotation.y = atan2(placement["front"].x, placement["front"].y)
+			lift.player = player
+			lift.set_meta("core", core["id"])
+			add_child(lift)
+			lift.set_powered(power.live(core["id"]))
+			lifts.append(lift)
 
 
 ## The area that holds the base terminal, as built, or null.
@@ -62,6 +82,9 @@ func update_now() -> void:
 			elif built.has(key) and (not near_level or distance > FREE_DISTANCE):
 				_free(key)
 	_update_doors()
+	for lift in lifts:
+		var core: Dictionary = plan.areas[lift.get_meta("core")]
+		lift.visible = _floor_levels(core).any(func(level: int) -> bool: return built.has(_key(core, level)))
 
 
 func _process(delta: float) -> void:
@@ -121,6 +144,8 @@ func _operate_breaker(id: int, node: Area) -> void:
 func _refresh_power() -> void:
 	for key: String in built:
 		_show_power(int(key.get_slice(":", 0)), built[key])
+	for lift in lifts:
+		lift.set_powered(power.live(lift.get_meta("core")))
 
 
 func _show_power(id: int, node: Area) -> void:
