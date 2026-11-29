@@ -725,19 +725,22 @@ func fed_areas(room: Dictionary) -> Array[Dictionary]:
 ## to any other area of its kind, a storey counting as four cells.
 func _nearest_served(server: Dictionary, excluded: Array) -> Array[Dictionary]:
 	var servers := areas.filter(func(a: Dictionary) -> bool: return a["kind"] == server["kind"])
-	var separation := func(a: Dictionary, b: Dictionary) -> float:
-		return Vector2(a["footprint"].get_center()).distance_to(Vector2(b["footprint"].get_center())) + absi(a["level"] - b["level"]) * 4.0
 	var result: Array[Dictionary] = []
 	for area in areas:
 		if excluded.has(area["kind"]):
 			continue
 		var nearest: Dictionary = servers[0]
 		for candidate: Dictionary in servers:
-			if separation.call(area, candidate) < separation.call(area, nearest):
+			if separation(area, candidate) < separation(area, nearest):
 				nearest = candidate
 		if nearest["id"] == server["id"]:
 			result.append(area)
 	return result
+
+
+## Distance between two areas' footprint centres in cells, a storey counting as four cells.
+static func separation(a: Dictionary, b: Dictionary) -> float:
+	return Vector2(a["footprint"].get_center()).distance_to(Vector2(b["footprint"].get_center())) + absi(a["level"] - b["level"]) * 4.0
 
 
 ## Number of areas that are not locked areas: those reachable without access files.

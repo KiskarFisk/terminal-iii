@@ -214,7 +214,7 @@ One layout only, made of three parts:
 | Switchgear room | A long room lined on both sides with distribution cabinets, one per circuit, each labelled with the areas it feeds |
 | Control room | A small room holding the power terminal |
 
-As built: the switchgear room and control room form a band 7.5 m deep along one long side, under a slab at 3 m; each opens into the hall, and they open into each other. The hall rises to 8 m. The units stand across the hall in a row, their control cabinets (RUN, STANDBY and TRIP lamps) facing a 3.5 m walkway along the band. Until circuits are designed, each other area of the building has a circuit of its own; where there are more areas than cabinets, a cabinet feeds several, and cabinets left over are marked SPARE.
+As built: the switchgear room and control room form a band 7.5 m deep along one long side, under a slab at 3 m; each opens into the hall, and they open into each other. The hall rises to 8 m. The units stand across the hall in a row, their control cabinets facing a 3.5 m walkway along the band. Each cabinet has three lamps: green while the unit is on line, amber while it is starting, red while it is stopped. Until circuits are designed, each other area of the building has a circuit of its own; where there are more areas than cabinets, a cabinet feeds several, and cabinets left over are marked SPARE.
 
 ### 4.4 Character
 

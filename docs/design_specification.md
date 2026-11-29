@@ -89,6 +89,7 @@ The loop centres on handling data, in the manner of TERMINAL.
 | Work orders | The building issues work orders at the base terminal as though an operator were present, such as moving a data set to a given terminal or transmitting it. Nobody sent the player; the player answers the queue because they are there |
 | Retrieval requests | Requests arrive from outside for particular records. The player finds them, prepares them and sends them out. The requester is never identified |
 | Access files | Some files are themselves access to a locked area. The player brings an access file to the base terminal and runs it through an application there, which opens the area. The file can then be safely deleted |
+| Release files | Each stopped generating unit (§2.3) has a release file: an encrypted file with a partly scrambled name, lying on some terminal about the building. The index finds it (`docs/area_design.md` §11). The player decrypts it at an application terminal (§4.2), then brings it to the base terminal and runs it, which releases the unit for service |
 
 **What the player does:**
 
@@ -148,13 +149,13 @@ The building has a power system.
 | Element | Rule |
 |---|---|
 | Breaker boxes | Every area has one |
-| Supply | Limited: there is only enough power for some of the areas at once |
+| Supply | Limited: there is only enough power for some of the areas at once. Each unit is rated alike, so that with every unit on line the supply meets the whole building's load. Each area draws a load set by its kind and floor area (a storage set comes to about 2 kW per storage terminal). A breaker refuses to close when the load it would bring on would exceed the supply: it clunks and its red lamp flashes, and nothing else changes |
 | Daisy chains | Some areas are chained together: a downstream area's breaker is fed through an upstream area, so it can be powered only while the upstream area is. A district's battery and switchgear room heads its chains (`docs/area_design.md` §14) |
 | Breakers | Each breaker box has one switch for the whole area, operated in person with E. Switching it off cuts every powered thing in the area at once: fixtures, indicator lamps, terminals (a terminal restarts from a cleared screen when power returns). Turning on power to more areas is a principal means of reaching more of the building. Because supply is limited, switching areas off to free power for others is necessary at points. The player cannot lock themselves out: an area's breaker is inside that area, so the player is always beside it when switching it off and can switch it back on, and any route walked afterwards was walked without that power and can be walked back |
-| Power terminal | Shows power draw and manages power generation (§4.2); it does not switch breakers. It stands in the control room of the plant room, of which every building has exactly one |
-| Generation | The plant room holds several generator units, only some running at the start. Starting a unit from the power terminal raises the supply; a unit takes minutes to start and synchronise. A unit tripping off line is the cause of the storyteller's power outages. The source of the power is unstated and nothing (fuel or otherwise) is tracked. The plant room itself is always powered |
+| Power terminal | Shows power draw and manages power generation (§4.2); it does not switch breakers. It stands in the control room of the plant room, of which every building has exactly one. Commands: UNITS (each unit's rating and state), LOAD (supply, load, reserve and the load of each district), START (a stopped unit released for service) |
+| Generation | The plant room holds several generator units, only some running at the start. Starting a unit from the power terminal raises the supply; a unit cannot be started at will: a stopped unit must first be released for service by its release file, decrypted and run at the base terminal (§2.2), and once started takes two hours to come on line: pre-heating (90 minutes), running up (20 minutes), synchronising (10 minutes). It drones from running up onward. Until files exist, units are released only from the development console. A unit tripping off line is the cause of the storyteller's power outages. The source of the power is unstated and nothing (fuel or otherwise) is tracked. The plant room itself is always powered |
 
-The seed determines the chains and the supply.
+The seed determines the chains and the supply. At the start two units are on line; the control room and its chain are live, the battery rooms closed, and further breakers closed in a seeded order, each only where its feeder is live, until the load reaches 85 % of the supply. The storage set starts dark: powering it is something to work toward. In each district, an area is fed directly from the battery room or, at a chance of 35 %, through the nearest area of the district already placed nearer the room.
 
 An unpowered area loses:
 
@@ -333,7 +334,7 @@ Special terminals:
 
 | Terminal | Function |
 |---|---|
-| Base | The first terminal in the game. Shows work orders and retrieval requests (§2.2). Helps find where data is. Runs the access application that opens locked areas from their access files (§2.4). Can shorten lockdown timers (§2.4) |
+| Base | The first terminal in the game. Shows work orders and retrieval requests (§2.2). Helps find where data is. Runs the access application that opens locked areas from their access files (§2.4), and the release files that release generating units for service (§2.3). Can shorten lockdown timers (§2.4) |
 | Power | Shows power draw and manages power generation (§2.3) |
 | Environmental | In the climate plant. Shows gas detector readings, controls air handling, and purges gas from an area (§2.4) |
 | Transmission | One in each of the two transmission rooms. The only place data is sent out of the building, over outgoing lines of different rates (`docs/area_design.md` §10) |
@@ -474,7 +475,7 @@ terminal-iii/
 | 14 | Connections: proportions of each type; number of levels |
 | 15 | Lighting: effects of darkness beyond visibility; proportion of dark areas |
 | 16 | Wayfinding: how many areas have signs or strips; whether strips glow in dark areas; destination names |
-| 17 | Power: supply size; what managing generation involves at the power terminal |
+| 17 | Power: answered — supply, loads, release files and run-up of units (§2.2, §2.3). Still open: the scheme by which release file names are scrambled |
 | 18 | Storyteller: tension model; warning signs; whether its choices are seeded |
 | 19 | Transfers: how non-physical transfers travel and what interrupts them; whether a broken transfer loses all progress |
 | 20 | Equipment: the facility's links, drives and media, and hence its rates; the era they belong to; file sizes |

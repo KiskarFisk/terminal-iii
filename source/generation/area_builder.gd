@@ -349,6 +349,17 @@ static func _add_breaker_box(area: Area, beside_exit: Dictionary) -> void:
 	var lamp := _powered_box(area, Vector3(0.03, 0.03, 0.02), Color(0.1, 0.9, 0.2), 3.0)
 	lamp.position = Vector3(0.1, 0.18, -0.07)
 	breaker_box.add_child(lamp)
+	var overload := _box(Vector3(0.03, 0.03, 0.02), Color(0.9, 0.1, 0.05), 0.001)
+	overload.position = Vector3(0.1, 0.12, -0.07)
+	overload.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	breaker_box.add_child(overload)
+	area.overload_lamp = overload.mesh.material
+	area.overload_lamp.emission_energy_multiplier = 0.0
+	area.breaker_sound = AudioStreamPlayer3D.new()
+	area.breaker_sound.stream = _clunk_stream()
+	area.breaker_sound.unit_size = 2.0
+	area.breaker_sound.max_distance = 20.0
+	breaker_box.add_child(area.breaker_sound)
 
 	var body := StaticBody3D.new()
 	body.set_meta("breaker_box", area)
@@ -398,7 +409,7 @@ static func _add_props(area: Area, layout: AreaLayout) -> void:
 				clock.seconds = prop["start_seconds"]
 				node.add_child(clock)
 			"generator":
-				_add_generator(node, prop)
+				_add_generator(area, node, prop)
 			"switchgear_cabinet":
 				node.add_child(_static_box(Vector3(0.8, 2.0, 0.6), Color(0.42, 0.44, 0.42), Vector3(0.0, 1.0, 0.0)))
 				var handle := _box(Vector3(0.06, 0.25, 0.06), Color(0.1, 0.1, 0.1))
@@ -430,7 +441,7 @@ static func _add_props(area: Area, layout: AreaLayout) -> void:
 ## alternator at the front, exhaust rising to the ceiling and a control cabinet on the floor before
 ## it (local +Z). The status lamps are on the station supply, not the area's circuit. A running
 ## set drones.
-static func _add_generator(node: Node3D, prop: Dictionary) -> void:
+static func _add_generator(area: Area, node: Node3D, prop: Dictionary) -> void:
 	var hazard := _box(Vector3(2.9, 0.01, 5.9), AreaLayout.HAZARD_YELLOW)
 	hazard.position.y = 0.005
 	node.add_child(hazard)
@@ -447,17 +458,17 @@ static func _add_generator(node: Node3D, prop: Dictionary) -> void:
 	node.add_child(exhaust)
 	node.add_child(_static_box(Vector3(0.8, 1.8, 0.5), Color(0.42, 0.44, 0.42), Vector3(0.0, 0.9, 3.4)))
 	var running: bool = prop["running"]
-	# RUN, STANDBY, TRIP.
-	var states := [[Color(0.1, 0.9, 0.2), running], [Color(0.95, 0.6, 0.1), not running], [Color(0.9, 0.1, 0.05), false]]
-	for i in states.size():
-		var colour: Color = states[i][0]
-		var lit: bool = states[i][1]
-		var lamp := _box(Vector3(0.08, 0.08, 0.02), colour if lit else colour.darkened(0.8), 3.0 if lit else 0.0)
-		lamp.position = Vector3(-0.2 + 0.2 * i, 1.45, 3.66)
+	# RUN, STANDBY, TRIP; the power system lights them as the set's state changes.
+	var lamps := []
+	for colour: Color in [Color(0.1, 0.9, 0.2), Color(0.95, 0.6, 0.1), Color(0.9, 0.1, 0.05)]:
+		var lamp := _box(Vector3(0.08, 0.08, 0.02), colour, 0.001)
+		lamp.position = Vector3(-0.2 + 0.2 * lamps.size(), 1.45, 3.66)
 		node.add_child(lamp)
-	if running:
-		# Each set starts at its own point in the loop, so two sets do not sound as one.
-		_add_sound(node, _drone_stream(), 8.0, 70.0, -4.0, prop["number"] * 0.37)
+		lamps.append(lamp.mesh.material)
+	# Each set starts at its own point in the loop, so two sets do not sound as one.
+	var drone := _add_sound(node, _drone_stream(), 8.0, 70.0, -4.0, prop["number"] * 0.37)
+	area.generators[prop["number"]] = {"lamps": lamps, "sound": drone}
+	area.show_unit(prop["number"], "ON LINE" if running else "STOPPED", 0)
 
 
 ## A selector valve on the valve wall (local +Z is out from the wall, whose face is 0.25 m behind
@@ -646,6 +657,7 @@ static var _drone: AudioStreamWAV = null
 static var _hiss: AudioStreamWAV = null
 static var _fan: AudioStreamWAV = null
 static var _hum: AudioStreamWAV = null
+static var _clunk: AudioStreamWAV = null
 
 
 ## The hum of electrical equipment: 100 Hz, with 50 Hz and 150 Hz beneath it.
@@ -700,9 +712,9 @@ static func _hiss_stream() -> AudioStreamWAV:
 
 
 ## A two-second looping sound, one sample of the function (time in seconds -> -1 to 1) at a time.
-static func _synthesise(sample: Callable) -> AudioStreamWAV:
+static func _synthesise(sample: Callable, seconds := 2.0, loop := true) -> AudioStreamWAV:
 	var rate := 22050
-	var samples := rate * 2
+	var samples := int(rate * seconds)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 	for i in samples:
@@ -712,7 +724,7 @@ static func _synthesise(sample: Callable) -> AudioStreamWAV:
 	stream.mix_rate = rate
 	stream.stereo = false
 	stream.data = data
-	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD if loop else AudioStreamWAV.LOOP_DISABLED
 	stream.loop_begin = 0
 	stream.loop_end = samples
 	return stream
@@ -877,3 +889,15 @@ static func _add_wall_lamp(area: Area, position: Vector3, yaw: float, energy: fl
 	light.distance_fade_length = 6.0
 	mount.add_child(light)
 	area.lights.append(light)
+
+
+## The clunk of a breaker handle: a short, falling burst of low noise, played once.
+static func _clunk_stream() -> AudioStreamWAV:
+	if _clunk == null:
+		var noise := RandomNumberGenerator.new()
+		noise.seed = 5
+		var thud := [0.0]
+		_clunk = _synthesise(func(t: float) -> float:
+			thud[0] = lerpf(thud[0], noise.randf_range(-1.0, 1.0), 0.15)
+			return exp(-t * 40.0) * (2.5 * thud[0] + 0.5 * sin(TAU * 90.0 * t)), 0.15, false)
+	return _clunk

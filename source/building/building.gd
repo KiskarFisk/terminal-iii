@@ -17,8 +17,8 @@ const UPDATE_INTERVAL := 0.25
 
 var plan: BuildingPlan
 var player: Node3D
-## Area id -> powered. Absent means powered, the state at the start.
-var area_powered := {}
+## Breakers, chains, load and generation (design specification section 2.3).
+var power: PowerSystem
 ## "id:level" -> Area node, for the areas built at present.
 var built := {}
 ## Doorway index -> SlidingDoor, for doorways with an area built on either side.
@@ -30,6 +30,9 @@ var _since_update := 0.0
 func _init(building_plan: BuildingPlan) -> void:
 	plan = building_plan
 	name = "Building"
+	power = PowerSystem.new(plan)
+	add_child(power)
+	power.changed.connect(_refresh_power)
 
 
 ## The area that holds the base terminal, as built, or null.
@@ -93,10 +96,13 @@ func _build(area: Dictionary, level: int) -> void:
 	node.name = "%s_LEVEL_%d" % [area["designation"].replace(" ", "_"), level]
 	node.position = area_origin(area, level)
 	add_child(node)
-	node.set_powered(area_powered.get(area["id"], true))
 	var id: int = area["id"]
-	node.power_changed.connect(func(on: bool) -> void: _record_power(id, on))
+	node.breaker_operated.connect(func() -> void: _operate_breaker(id, node))
+	for terminal in node.terminals:
+		if terminal.designation == "POWER TERMINAL":
+			power.attach_terminal(terminal)
 	built[_key(area, level)] = node
+	_show_power(id, node)
 
 
 func _free(key: String) -> void:
@@ -104,13 +110,24 @@ func _free(key: String) -> void:
 	built.erase(key)
 
 
-## The breaker of one area switches all of it: every level of a core follows.
-func _record_power(id: int, on: bool) -> void:
-	area_powered[id] = on
-	for level in _floor_levels(plan.areas[id]):
-		var node: Area = built.get(_key(plan.areas[id], level))
-		if node != null and node.powered != on:
-			node.set_powered(on)
+func _operate_breaker(id: int, node: Area) -> void:
+	if power.operate(id):
+		node.clunk()
+	else:
+		node.refuse()
+
+
+## Shows the power system's state in every area built: every level of a core follows its breaker.
+func _refresh_power() -> void:
+	for key: String in built:
+		_show_power(int(key.get_slice(":", 0)), built[key])
+
+
+func _show_power(id: int, node: Area) -> void:
+	node.set_breaker(power.closed.get(id, true))
+	node.set_powered(power.live(id))
+	for unit in power.units:
+		node.show_unit(unit["number"], unit["state"], unit["stage"])
 
 
 func _update_doors() -> void:

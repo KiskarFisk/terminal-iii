@@ -1,0 +1,277 @@
+class_name PowerSystem
+extends Node
+## The building's power system (design specification section 2.3): every area's load, the
+## breakers, the chains through which areas are fed, and the generating sets of the plant room.
+##
+## Each battery and switchgear room heads its district: it is fed from the plant, and each area of
+## its district is fed either directly from it or through an area nearer to it. An area is live
+## while its own breaker and every breaker up its chain are closed. A breaker refuses to close when
+## the load it would bring on would exceed the supply. With every set on line, the supply meets
+## the whole building's load.
+##
+## A stopped set must be released (by its release file, decrypted and run at the base terminal,
+## once files exist)
+## before it can be started, and then takes two hours to come on line.
+
+signal changed
+
+## Load per square metre of floor, kW, by kind: computer rooms are heavy, corridors light. A storage
+## set comes to about 2 kW per storage terminal, its junctions and corridors included.
+const LOAD_DENSITY := {"control_room": 0.4, "office_corridors": 0.03, "stair_core": 0.01, "service_tunnel": 0.01,
+	"storage_set": 0.1, "climate_plant": 0.3, "fire_suppression": 0.02, "transmission_room": 0.35,
+	"index_room": 0.35, "cable_vault": 0.02, "media_vault": 0.1, "battery_room": 0.05,
+	"media_handling": 0.3, "maintenance_workshop": 0.08, "staff_facilities": 0.05}
+## Chance that an area is fed through another area of its district rather than directly.
+const CHAIN_CHANCE := 0.35
+## Share of the supply drawn at the start.
+const START_LOAD := 0.85
+## The stages of starting a set and their durations in seconds: two hours from release to on line.
+const RUN_UP := [["PRE-HEATING", 5400.0], ["RUNNING UP", 1200.0], ["SYNCHRONISING", 600.0]]
+
+var plan: BuildingPlan
+## Area id -> kW drawn while live.
+var load := {}
+## Area id -> id of the area feeding it; -1 for a battery room, fed from the plant.
+var feeder := {}
+## Area id -> breaker closed.
+var closed := {}
+## {"number", "state" ("STOPPED", "STARTING", "ON LINE"), "released", "stage", "remaining"}.
+var units: Array[Dictionary] = []
+var unit_capacity := 0.0
+
+var _children := {}
+
+
+func _init(building_plan: BuildingPlan) -> void:
+	plan = building_plan
+	name = "PowerSystem"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([plan.seed_value, "power"])
+	var cell_area := pow(AreaLayout.new().cell_size, 2.0)
+	var total := 0.0
+	for area in plan.areas:
+		if area["kind"] == "plant_room":
+			_add_units(area)
+			continue
+		var footprint: Rect2i = area["footprint"]
+		var floors: int = area["levels"] if area["kind"] == "stair_core" else 1
+		load[area["id"]] = maxf(1.0, roundf(footprint.get_area() * cell_area * floors * LOAD_DENSITY[area["kind"]]))
+		total += load[area["id"]]
+		closed[area["id"]] = false
+		_children[area["id"]] = []
+	unit_capacity = ceilf(total / units.size() / 10.0) * 10.0
+
+	for room in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room"):
+		feeder[room["id"]] = -1
+		var district := plan.fed_areas(room)
+		district.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return BuildingPlan.separation(a, room) < BuildingPlan.separation(b, room))
+		var placed: Array[Dictionary] = []
+		for area in district:
+			var through: Dictionary = room
+			if not placed.is_empty() and rng.randf() < CHAIN_CHANCE:
+				placed.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return BuildingPlan.separation(a, area) < BuildingPlan.separation(b, area))
+				through = placed[0]
+			feeder[area["id"]] = through["id"]
+			_children[through["id"]].append(area["id"])
+			placed.append(area)
+
+	# At the start: the control room and its chain are live, and the battery rooms closed; then
+	# breakers in a seeded order, each only where its feeder is live, until the load nears the
+	# supply. The storage set starts dark: powering it is something to work toward.
+	var id: int = plan.areas[0]["id"]
+	while id >= 0:
+		closed[id] = true
+		id = feeder[id]
+	for area in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room"):
+		_try_close(area["id"])
+	var order: Array = closed.keys()
+	for i in range(order.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var swap: int = order[i]
+		order[i] = order[j]
+		order[j] = swap
+	for pass_number in 3:
+		for next: int in order:
+			if load_now() >= START_LOAD * supply():
+				return
+			if not closed[next] and live(feeder[next]) and plan.areas[next]["kind"] != "storage_set":
+				_try_close(next)
+
+
+func _add_units(plant: Dictionary) -> void:
+	for prop in AreaLayout.for_area(plan, plant, plant["level"]).props:
+		if prop["kind"] == "generator":
+			units.append({"number": prop["number"], "state": "ON LINE" if prop["running"] else "STOPPED",
+				"released": prop["running"], "stage": 0, "remaining": 0.0})
+
+
+## Whether an area has power. The plant room always has.
+func live(id: int) -> bool:
+	if not closed.has(id):
+		return true
+	return closed[id] and (feeder[id] < 0 or live(feeder[id]))
+
+
+func has_breaker(id: int) -> bool:
+	return closed.has(id)
+
+
+func load_now() -> float:
+	var sum := 0.0
+	for id: int in load:
+		if live(id):
+			sum += load[id]
+	return sum
+
+
+func supply() -> float:
+	return units.filter(func(u: Dictionary) -> bool: return u["state"] == "ON LINE").size() * unit_capacity
+
+
+## Operates the area's breaker, as with E at its box. Opening always succeeds; closing is refused
+## (returns false) when the load it would bring on would exceed the supply.
+func operate(id: int) -> bool:
+	if closed[id]:
+		closed[id] = false
+	elif not _try_close(id):
+		return false
+	changed.emit()
+	return true
+
+
+func _try_close(id: int) -> bool:
+	if load_now() + _load_brought_on(id) > supply():
+		return false
+	closed[id] = true
+	return true
+
+
+## The load that closing the breaker would bring on: the area and every closed area below it,
+## or nothing if its feeder is dead.
+func _load_brought_on(id: int) -> float:
+	if feeder[id] >= 0 and not live(feeder[id]):
+		return 0.0
+	var sum := 0.0
+	var stack: Array = [id]
+	while not stack.is_empty():
+		var next: int = stack.pop_back()
+		sum += load[next]
+		for child: int in _children[next]:
+			if closed[child]:
+				stack.append(child)
+	return sum
+
+
+func unit(number: int) -> Dictionary:
+	for candidate in units:
+		if candidate["number"] == number:
+			return candidate
+	return {}
+
+
+## Starts a stopped, released set. Returns an error message, or "".
+func start(number: int) -> String:
+	var target := unit(number)
+	if target.is_empty():
+		return "NO SUCH UNIT: %d." % number
+	if target["state"] != "STOPPED":
+		return "UNIT %d IS %s." % [number, unit_state(target)]
+	if not target["released"]:
+		return "UNIT %d NOT RELEASED FOR SERVICE. RUN ITS RELEASE FILE AT THE BASE TERMINAL." % number
+	target["state"] = "STARTING"
+	target["stage"] = 0
+	target["remaining"] = RUN_UP[0][1]
+	changed.emit()
+	return ""
+
+
+func release(number: int) -> void:
+	unit(number)["released"] = true
+	changed.emit()
+
+
+## Brings a starting or released set on line at once (development console only).
+func bring_on_line(number: int) -> void:
+	unit(number)["released"] = true
+	unit(number)["state"] = "ON LINE"
+	changed.emit()
+
+
+func unit_state(target: Dictionary) -> String:
+	match target["state"]:
+		"STARTING":
+			return "%s, %s REMAINING" % [RUN_UP[target["stage"]][0], _clock(target["remaining"] + _later_stages(target))]
+		"STOPPED":
+			return "STOPPED, RELEASED" if target["released"] else "STOPPED, NOT RELEASED"
+	return "ON LINE"
+
+
+func _later_stages(target: Dictionary) -> float:
+	var sum := 0.0
+	for i in range(target["stage"] + 1, RUN_UP.size()):
+		sum += RUN_UP[i][1]
+	return sum
+
+
+func _process(delta: float) -> void:
+	for target in units:
+		if target["state"] != "STARTING":
+			continue
+		target["remaining"] -= delta
+		while target["state"] == "STARTING" and target["remaining"] <= 0.0:
+			target["stage"] += 1
+			if target["stage"] == RUN_UP.size():
+				target["state"] = "ON LINE"
+			else:
+				target["remaining"] += RUN_UP[target["stage"]][1]
+			changed.emit()
+
+
+## Gives the power terminal its commands.
+func attach_terminal(terminal: Node) -> void:
+	var interpreter: RefCounted = terminal.interpreter
+	interpreter.register("UNITS", func(_a: Array[String]) -> String: return _report_units(interpreter), "UNITS", "REPORT THE STATE OF EACH GENERATING UNIT")
+	interpreter.register("LOAD", func(_a: Array[String]) -> String: return _report_load(interpreter), "LOAD", "REPORT SUPPLY, LOAD AND THE LOAD OF EACH DISTRICT")
+	interpreter.register("START", func(a: Array[String]) -> String: return _start_command(a), "START UNIT", "START A STOPPED UNIT RELEASED FOR SERVICE")
+
+
+func _report_units(interpreter: RefCounted) -> String:
+	interpreter.say("UNIT  RATING    STATE")
+	for target in units:
+		interpreter.say("%-5d %-9s %s" % [target["number"], "%d KW" % unit_capacity, unit_state(target)])
+	return ""
+
+
+func _report_load(interpreter: RefCounted) -> String:
+	interpreter.say("SUPPLY   %6d KW" % supply())
+	interpreter.say("LOAD     %6d KW" % load_now())
+	interpreter.say("RESERVE  %6d KW" % (supply() - load_now()))
+	interpreter.say("")
+	interpreter.say("DISTRICT               LOAD")
+	for room in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room"):
+		var sum := 0.0
+		for id: int in load:
+			if live(id) and _head(id) == room["id"]:
+				sum += load[id]
+		interpreter.say("%-18s %6d KW" % [room["designation"], sum])
+	return ""
+
+
+func _head(id: int) -> int:
+	while feeder[id] >= 0:
+		id = feeder[id]
+	return id
+
+
+func _start_command(arguments: Array[String]) -> String:
+	if arguments.size() != 1 or not arguments[0].is_valid_int():
+		return "SYNTAX: START UNIT"
+	var error := start(arguments[0].to_int())
+	return error if error != "" else "UNIT %s STARTING. PRE-HEATING." % arguments[0]
+
+
+## Hours, minutes and seconds, as the consoles show time. (Console.format_time, not named here so
+## that headless tests need not load the console and its settings.)
+static func _clock(seconds: float) -> String:
+	var whole := int(seconds)
+	return "%02d:%02d:%02d" % [whole / 3600, (whole / 60) % 60, whole % 60]

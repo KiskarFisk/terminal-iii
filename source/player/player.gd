@@ -113,7 +113,7 @@ func _interact() -> void:
 		if target.powered:
 			enter_terminal(target)
 	elif collider.has_meta("breaker_box"):
-		collider.get_meta("breaker_box").toggle_power()
+		collider.get_meta("breaker_box").operate_breaker()
 	elif collider.has_meta("door"):
 		collider.get_meta("door").use()
 

@@ -1309,10 +1309,7 @@ func _furnish_plant_room(frame: Dictionary, plan: BuildingPlan, area: Dictionary
 			"yaw": yaw_of.call(slot["facing"]), "glyph_height": 0.04, "ink": Color(0.08, 0.08, 0.08), "background": Color(0.86, 0.85, 0.8)})
 
 	# The power terminal, against a wall of the control room with no doorway before it.
-	var lines := ["PLANT STATUS", "", "UNIT   STATE"]
-	for number in range(1, count + 1):
-		lines.append("%-6d %s" % [number, "RUNNING, ON LINE" if running.has(number) else "STOPPED, AVAILABLE"])
-	lines.append_array(["", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""])
+	var lines := ["POWER TERMINAL", "TYPE UNITS OR LOAD FOR THE STATE OF THE PLANT.", "", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""]
 	var room_middle := (PLANT_CONTROL_LENGTH * 0.5 + 1.0) * s
 	for place in [[point.call(s + 0.45, band_middle), direction.call(1.0, 0.0)],
 			[point.call(room_middle, s + 0.45), direction.call(0.0, 1.0)],

@@ -3,8 +3,11 @@ extends Node3D
 ## One area of the building at run time. Holds its single power circuit: the
 ## breaker box switches every powered thing in the area (lights, indicator
 ## lamps, terminals, machinery sounds) on or off together (design specification section 2.3).
+## Whether the breaker may close is for the building's power system to say.
 
 signal power_changed(powered: bool)
+## The player pressed E at the breaker box.
+signal breaker_operated
 
 ## Breaker handle height on the cabinet, on and off.
 const HANDLE_ON_Y := 0.06
@@ -21,6 +24,11 @@ var sounds: Array[AudioStreamPlayer3D] = []
 ## the status lamps of working equipment do.
 var blinking: Array[StandardMaterial3D] = []
 var breaker_handle: Node3D
+## The breaker box's red lamp, flashed when the breaker refuses to close, and its sound.
+var overload_lamp: StandardMaterial3D
+var breaker_sound: AudioStreamPlayer3D
+## Generating set number -> {"lamps": [run, standby, trip] materials, "sound": player}.
+var generators := {}
 
 var _blink_wait := 0.0
 
@@ -36,11 +44,35 @@ func _process(delta: float) -> void:
 	material.emission_energy_multiplier = 0.0 if material.emission_energy_multiplier > 0.0 else material.get_meta("energy")
 
 
-func toggle_power() -> void:
-	set_powered(not powered)
+func operate_breaker() -> void:
+	breaker_operated.emit()
+
+
+func set_breaker(closed: bool) -> void:
+	if breaker_handle != null:
+		breaker_handle.position.y = HANDLE_ON_Y if closed else HANDLE_OFF_Y
+
+
+func clunk() -> void:
+	if breaker_sound != null:
+		breaker_sound.play()
+
+
+## The breaker would not close: it clunks and the red lamp flashes three times.
+func refuse() -> void:
+	clunk()
+	if overload_lamp == null:
+		return
+	var tween := create_tween().set_loops(3)
+	tween.tween_property(overload_lamp, "emission_energy_multiplier", 3.0, 0.0)
+	tween.tween_interval(0.2)
+	tween.tween_property(overload_lamp, "emission_energy_multiplier", 0.0, 0.0)
+	tween.tween_interval(0.2)
 
 
 func set_powered(on: bool) -> void:
+	if on == powered:
+		return
 	powered = on
 	for light in lights:
 		light.visible = on
@@ -50,6 +82,18 @@ func set_powered(on: bool) -> void:
 		terminal.set_powered(on)
 	for sound in sounds:
 		sound.stream_paused = not on
-	if breaker_handle != null:
-		breaker_handle.position.y = HANDLE_ON_Y if on else HANDLE_OFF_Y
 	power_changed.emit(on)
+
+
+## Shows a generating set's state on its lamps and in its drone: red while stopped, amber while starting,
+## green on line; it drones from running up onward.
+func show_unit(number: int, state: String, stage: int) -> void:
+	if not generators.has(number):
+		return
+	var parts: Dictionary = generators[number]
+	var lit := [state == "ON LINE", state == "STARTING", state == "STOPPED"]
+	for i in 3:
+		var material: StandardMaterial3D = parts["lamps"][i]
+		material.emission_energy_multiplier = 3.0 if lit[i] else 0.0
+		material.albedo_color = material.emission if lit[i] else material.emission.darkened(0.8)
+	parts["sound"].stream_paused = not (state == "ON LINE" or (state == "STARTING" and stage > 0))

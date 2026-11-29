@@ -9,6 +9,7 @@ const HISTORY_LIMIT := 50
 var player: Player
 var building_seed: int
 var environment: Environment
+var power: PowerSystem
 ## NAME -> {"handler": Callable, "syntax": String, "summary": String}
 var commands: Dictionary = {}
 
@@ -25,6 +26,7 @@ func _ready() -> void:
 	_register("NOCLIP", _command_noclip, "NOCLIP [ON|OFF]", "TOGGLE NO-CLIP MOVEMENT: NO COLLISION OR GRAVITY; SPACE RISES, CTRL DESCENDS")
 	_register("SEED", _command_seed, "SEED [N|RANDOM]", "DISPLAY THE BUILDING SEED, OR GENERATE THE BUILDING AGAIN FROM SEED N OR A RANDOM SEED")
 	_register("FOG", _command_fog, "FOG [ON|OFF]", "TOGGLE THE FOG THROUGHOUT THE BUILDING")
+	_register("UNIT", _command_unit, "UNIT N RELEASE|ONLINE", "RELEASE GENERATING UNIT N FOR SERVICE, OR BRING IT ON LINE AT ONCE")
 
 	_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_panel.custom_minimum_size = Vector2(0, 360)
@@ -151,3 +153,16 @@ func _command_fog(arguments: PackedStringArray) -> String:
 	else:
 		return "SYNTAX: " + commands["FOG"]["syntax"]
 	return "FOG " + ("ON" if environment.volumetric_fog_enabled else "OFF")
+
+
+func _command_unit(arguments: PackedStringArray) -> String:
+	if arguments.size() != 2 or not arguments[0].is_valid_int() or arguments[1].to_upper() not in ["RELEASE", "ONLINE"]:
+		return "SYNTAX: " + commands["UNIT"]["syntax"]
+	var number := arguments[0].to_int()
+	if power.unit(number).is_empty():
+		return "NO SUCH UNIT: %d" % number
+	if arguments[1].to_upper() == "RELEASE":
+		power.release(number)
+	else:
+		power.bring_on_line(number)
+	return "UNIT %d %s" % [number, power.unit_state(power.unit(number))]

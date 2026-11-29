@@ -10,7 +10,7 @@ extends Node
 ## tunnel on level 0, looking along it.
 ## --storage stands in the first hall of the storage set, looking down the aisle. --hand-lamp
 ## switches the hand lamp on. --plant stands on the plant room's walkway, looking along the
-## generating sets; --power-terminal locks the view to the power terminal. --suppression stands at
+## generating sets; --power-terminal locks the view to the power terminal and enters UNITS and LOAD. --suppression stands at
 ## the end of a row of cylinders in the first fire suppression plant. --climate stands at the end
 ## of the first air handling unit in the climate plant. --kind=NAME stands just inside the first
 ## doorway of the first area of that kind, looking in (turned by --yaw).
@@ -126,6 +126,8 @@ func _ready() -> void:
 			var terminal: Terminal = area.terminals[0]
 			main.player.global_position = terminal.global_position + terminal.global_basis.z * 1.0
 			main.player.enter_terminal(terminal)
+			terminal.console.submit_text("UNITS")
+			terminal.console.submit_text("LOAD")
 	if OS.get_cmdline_user_args().has("--suppression"):
 		# At the end of the first fire suppression plant's first row of cylinders, looking along it.
 		var plant: Dictionary = main.plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "fire_suppression")[0]
