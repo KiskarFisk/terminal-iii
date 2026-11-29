@@ -106,11 +106,13 @@ Every file is in exactly one place unless the player copies it. This makes the d
 
 #### 2.2.2 Physical lines
 
-A minority of transfers within the building run over physical lines, which run through the service tunnels in cable trays (`docs/area_design.md` §7). Such a line follows a route through the areas between the two terminals, and every area on the route must stay powered for the whole transfer. If any area on the route loses power, the transfer breaks, as an aborted operation does in TERMINAL. The player may therefore have to keep a route powered while freeing supply elsewhere (§2.3).
+A minority of transfers within the building run over physical lines, which run through the service tunnels in cable trays (`docs/area_design.md` §7). Before such a transfer can run, the two terminals' lines must be cross-connected by hand with a jumper at a distribution frame in a cable vault (`docs/area_design.md` §12). Such a line follows a route through the areas between the two terminals, and every area on the route must stay powered for the whole transfer. If any area on the route loses power, the transfer breaks, as an aborted operation does in TERMINAL. The player may therefore have to keep a route powered while freeing supply elsewhere (§2.3).
 
 How the other transfers travel, and what can interrupt them, is open (§7).
 
 #### 2.2.3 Portable drives
+
+Tape cartridges from the media vaults are a second medium carried by hand: read by mounting them at a tape drive, slower but larger than drives (`docs/area_design.md` §13).
 
 The player can carry a drive, perhaps two, and move data by hand: connect the drive at one terminal, write the files to it, walk it to another terminal and read them off. Writing and reading run at the drive's real rate (§2.2.4); the walk takes as long as the walk. Carrying a drive avoids slow links and unpowered routes. Number of drives, their capacity and interface are open (§7).
 
@@ -147,7 +149,7 @@ The building has a power system.
 |---|---|
 | Breaker boxes | Every area has one |
 | Supply | Limited: there is only enough power for some of the areas at once |
-| Daisy chains | Some areas are chained together: a downstream area's breaker is fed through an upstream area, so it can be powered only while the upstream area is |
+| Daisy chains | Some areas are chained together: a downstream area's breaker is fed through an upstream area, so it can be powered only while the upstream area is. A district's battery and switchgear room heads its chains (`docs/area_design.md` §14) |
 | Breakers | Each breaker box has one switch for the whole area, operated in person with E. Switching it off cuts every powered thing in the area at once: fixtures, indicator lamps, terminals (a terminal restarts from a cleared screen when power returns). Turning on power to more areas is a principal means of reaching more of the building. Because supply is limited, switching areas off to free power for others is necessary at points. The player cannot lock themselves out: an area's breaker is inside that area, so the player is always beside it when switching it off and can switch it back on, and any route walked afterwards was walked without that power and can be walked back |
 | Power terminal | Shows power draw and manages power generation (§4.2); it does not switch breakers. It stands in the control room of the plant room, of which every building has exactly one |
 | Generation | The plant room holds several generator units, only some running at the start. Starting a unit from the power terminal raises the supply; a unit takes minutes to start and synchronise. A unit tripping off line is the cause of the storyteller's power outages. The source of the power is unstated and nothing (fuel or otherwise) is tracked. The plant room itself is always powered |
@@ -171,9 +173,9 @@ An unpowered area loses:
 |---|---|---|
 | Power outage | One or more areas suddenly lose power | Restoring power at each area's breaker box |
 | Lockdown | An area's doors close, sealing it off; the player may be shut in or shut out | Ends when its timer expires; the timer can be shortened from the base terminal (§4.2) |
-| Poison gas leak | Gas fills a specific area. Contact kills the player after a short time | The environmental terminal (§4.2) |
+| Poison gas leak | Carbon dioxide from the fire suppression system (a valve fault or unwanted discharge) fills a specific area, after a pre-discharge alarm and a delay of about 30 seconds. Breathing it kills the player after a short time | Purging the area from the environmental terminal in the climate plant (§4.2), which takes minutes and needs power both in the area and at the climate plant (`docs/area_design.md` §8–9) |
 
-Apart from lockdowns, some areas are locked from the outset, closed off by doors. A locked area is opened with its access file, run through the access application on the base terminal (§2.2). The first area's locked door is one of these: it stays locked until access files exist.
+Apart from lockdowns, some areas are locked from the outset, closed off by doors. Media vaults are always among them (`docs/area_design.md` §13). A locked area is opened with its access file, run through the access application on the base terminal (§2.2). The first area's locked door is one of these: it stays locked until access files exist.
 
 ### 2.5 Storyteller
 
@@ -333,10 +335,12 @@ Special terminals:
 |---|---|
 | Base | The first terminal in the game. Shows work orders and retrieval requests (§2.2). Helps find where data is. Runs the access application that opens locked areas from their access files (§2.4). Can shorten lockdown timers (§2.4) |
 | Power | Shows power draw and manages power generation (§2.3) |
-| Environmental | Deals with poison gas leaks (§2.4) |
+| Environmental | In the climate plant. Shows gas detector readings, controls air handling, and purges gas from an area (§2.4) |
+| Transmission | One in each of the two transmission rooms. The only place data is sent out of the building, over outgoing lines of different rates (`docs/area_design.md` §10) |
+| Index | In the index room, near the control room. Queries the archive's index directly, in more detail than the base terminal (`docs/area_design.md` §11) |
 | Others | Open (§7) |
 
-How much the base terminal reveals about a file's location (an exact terminal, or only an area or a bank) is open (§7).
+The base terminal's location hints come from the index in the index room: while that room is unpowered the base terminal cannot locate anything (`INDEX UNAVAILABLE`), and the player falls back on the printed index ledgers there, which are out of date. How much the base terminal reveals about a file's location (an exact terminal, or only an area or a bank) is open (§7).
 
 ### 4.3 Interaction
 
@@ -464,7 +468,7 @@ terminal-iii/
 | 7 | Terminals: remaining special terminals; set of applications; how much the base terminal reveals about locations |
 | 8 | Terminal placement rules; designation scheme for storage terminals; number of terminals |
 | 10 | Visual style, lighting, sound |
-| 11 | Hazards: lockdown durations; how gas is dealt with at the environmental terminal; time to death in gas; further hazards |
+| 11 | Hazards: lockdown durations; time to death in gas; further hazards |
 | 12 | Saving |
 | 13 | Areas: what distinguishes them; which areas must be on a different level |
 | 14 | Connections: proportions of each type; number of levels |

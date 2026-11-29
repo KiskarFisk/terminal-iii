@@ -36,10 +36,22 @@ const KINDS := {
 }
 ## Test configuration (design notes: a small building to walk and check; not the real size).
 const LEVEL_COUNT := 3
-const REQUIRED := {"control_room": 1, "plant_room": 1, "stair_core": 2, "office_corridors": 3}
-const ADDITIONAL_SLOTS := 5
-const ADDITIONAL_KINDS := ["staff_facilities", "maintenance_workshop", "index_room", "transmission_room",
-	"media_handling", "battery_room", "climate_plant", "fire_suppression", "cable_vault", "media_vault"]
+## One climate plant (it holds the environmental terminal); fire suppression plants one per district,
+## two in the test building; two transmission rooms; one index room, placed near the control room;
+## cable vaults and battery and switchgear rooms one per district, two of each in the test building;
+## one media vault; one media handling room (docs/area_design.md sections 8 to 15).
+const REQUIRED := {"control_room": 1, "plant_room": 1, "stair_core": 2, "office_corridors": 3, "climate_plant": 1, "fire_suppression": 2,
+	"transmission_room": 2, "index_room": 1, "cable_vault": 2, "media_vault": 1,
+	"battery_room": 2, "media_handling": 1}
+## Additional slots: workshops and staff facilities (docs/area_design.md sections 16 and 17), and
+## further office corridors.
+const ADDITIONAL_SLOTS := 3
+const ADDITIONAL_KINDS := ["staff_facilities", "maintenance_workshop", "office_corridors"]
+## Kinds that are locked areas: every doorway into them is locked, and nothing else is attached to
+## them, so the lock never cuts off any other area (docs/area_design.md section 13).
+const LOCKED_KINDS := ["media_vault"]
+## Kinds placed near the start: beside the control room or one of its neighbours, on level 0.
+const NEAR_START := ["index_room"]
 ## A doorway is kept this many cells from the ends of the shared wall, so the breaker box
 ## beside it and the corners of both areas stay clear.
 const DOORWAY_MARGIN := 3
@@ -95,7 +107,7 @@ func accepts_doorway(area: Dictionary, level: int) -> bool:
 func _doorway_hosts(level: int) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for area in areas:
-		if accepts_doorway(area, level):
+		if accepts_doorway(area, level) and not LOCKED_KINDS.has(area["kind"]):
 			result.append(area)
 	return result
 
@@ -141,10 +153,14 @@ func bounds() -> Rect2i:
 func _place() -> void:
 	_add_area("control_room", 0, 1, Rect2i(Vector2i.ZERO, _random_size("control_room")))
 	_attach("stair_core", 0, level_count)
+	for kind: String in NEAR_START:
+		var near := _doorway_hosts(0).filter(func(a: Dictionary) -> bool: return hops_between(0, a["id"]) <= 1)
+		if not _attach(kind, 0, KINDS[kind]["levels"], 0, 1, near):
+			_attach_somewhere(kind, [0], KINDS[kind]["levels"])
 
 	var kinds: Array[String] = []
 	for kind: String in REQUIRED:
-		if kind == "control_room":
+		if kind == "control_room" or NEAR_START.has(kind):
 			continue
 		for i in REQUIRED[kind] - (1 if kind == "stair_core" else 0):
 			kinds.append(kind)
@@ -183,6 +199,7 @@ func _place() -> void:
 	_join_core_levels()
 	_add_loops()
 	_place_tunnels()
+	_lock_locked_kinds()
 	_lock_control_room_door()
 
 
@@ -241,10 +258,10 @@ func _attach_somewhere(kind: String, levels: Array, spans: int, report := true) 
 ## `first_level` is the lowest level the new area occupies (it differs from `level` for a core).
 ## A core placed after others must touch areas on at least `levels_to_touch` of its levels;
 ## the first core, placed before anything stands on the upper levels, need not.
-func _attach(kind: String, level: int, spans: int, first_level := -1, levels_to_touch := 1) -> bool:
+func _attach(kind: String, level: int, spans: int, first_level := -1, levels_to_touch := 1, only_hosts: Array = []) -> bool:
 	if first_level < 0:
 		first_level = level
-	var hosts := _doorway_hosts(level)
+	var hosts: Array = only_hosts if not only_hosts.is_empty() else _doorway_hosts(level)
 	if hosts.is_empty():
 		return false
 	var attempts := ATTACH_ATTEMPTS * (5 if kind == "stair_core" else 1)
@@ -407,7 +424,7 @@ func _lock_control_room_door() -> void:
 		if other < 0 or areas[other]["kind"] == "stair_core":
 			continue
 		doorway["locked"] = true
-		if reachable_area_count(0) == areas.size():
+		if reachable_area_count(0) == open_area_count():
 			return
 		doorway["locked"] = false
 
@@ -642,3 +659,14 @@ func _find_route(from: Vector2i, first: Vector2i, to: Vector2i, blocked: Diction
 				buckets[next_cost].append(next_state)
 		cost += 1
 	return none
+
+
+func _lock_locked_kinds() -> void:
+	for doorway in doorways:
+		if LOCKED_KINDS.has(areas[doorway["a"]]["kind"]) or LOCKED_KINDS.has(areas[doorway["b"]]["kind"]):
+			doorway["locked"] = true
+
+
+## Number of areas that are not locked areas: those reachable without access files.
+func open_area_count() -> int:
+	return areas.filter(func(a: Dictionary) -> bool: return not LOCKED_KINDS.has(a["kind"])).size()

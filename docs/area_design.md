@@ -337,11 +337,255 @@ A tunnel is an area like any other: it has its own breaker box.
 | Floor strips | None; they belong to the public routes |
 | Doors | A heavy door at each end where the tunnel meets an area, opened by hand. Some tunnels are locked, and can be opened with an access file |
 
-## 8. Open questions
+## 8. Fire suppression plant
+
+### 8.1 Purpose
+
+Water would destroy the archive's data, so fires are fought with a gaseous total-flooding system: a protected area is filled with gas until the fire goes out. The gas is **carbon dioxide**, which at extinguishing concentrations kills within minutes. This is the in-world cause of the poison gas hazard (design specification §2.4): a leak is a valve fault or an unwanted discharge, delivered through the pipe network into a protected area.
+
+There are several fire suppression plants, each serving a district of the building.
+
+### 8.2 Warning before discharge
+
+As on real CO₂ systems, a discharge is preceded by a pre-discharge alarm in the protected area: a sounder, flashing beacons and a signed delay of about 30 seconds before the gas is released. This is the storyteller's warning for a gas hazard (design specification §2.5).
+
+### 8.3 Layout
+
+| Part | Description |
+|---|---|
+| Cylinder room | Rows of tall red cylinders in racks, with a manifold pipe overhead |
+| Selector valve wall | One valve per protected zone, each labelled with the area it serves; reading the labels tells the player which areas the plant can flood |
+| Zone panel | A lamp per zone showing its state (armed, released). Indication only, not a terminal |
+| Pipework | Distribution pipes leaving through the walls toward the zones |
+
+### 8.4 Character
+
+| Subject | Treatment |
+|---|---|
+| Colour | Red cylinders against grey walls; yellow and black warning signage |
+| Light | Cold, bright |
+| Sound | A faint hiss |
+
+## 9. Climate plant
+
+### 9.1 Purpose
+
+The archive needs stable temperature and humidity. The climate plant holds the building's air handling, and the extract system that purges gas from an area. It is the home of the environmental terminal. There is one climate plant in every building.
+
+### 9.2 The environmental terminal and purging
+
+| Function | Description |
+|---|---|
+| Gas detection | Shows the CO₂ concentration reported by the detectors in each area |
+| Air handling | Controls the building's air handling |
+| Purge | Starts the purge of a chosen area. **Purging is the only way to deal with gas**: there is no lock-off at the fire suppression plant |
+
+A purge is physical:
+
+| Rule | Description |
+|---|---|
+| Duration | Real minutes, depending on the area's volume |
+| Power | Needs power at the climate plant and in the area purged: an unpowered area's dampers stay shut. A gas leak can therefore become a power task: restore the area's breaker, then purge |
+
+### 9.3 Layout
+
+| Part | Description |
+|---|---|
+| Plant hall | Air handling units the size of shipping containers, ducts rising into the ceiling, chillers and pumps |
+| Control booth | A small room holding the environmental terminal |
+
+### 9.4 Character
+
+| Subject | Treatment |
+|---|---|
+| Sound | A constant drone of fans |
+| Overhead | Ductwork |
+| Floor | Painted walkways, as in the plant room |
+
+## 10. Transmission room
+
+### 10.1 Purpose
+
+Data leaves the building through a transmission room and nowhere else. The player brings data here, over a link or on a drive, and sends it out from the room's **transmission terminal**. Every transmission in the loop (design specification §2.2) therefore ends with a journey to one of these rooms.
+
+There are two transmission rooms in every building.
+
+### 10.2 Outgoing lines
+
+Each room terminates several outgoing lines of different classes and realistic rates (design specification §2.2.4): a few slow asynchronous serial lines through modems (9 600 bit/s), and one faster leased digital line (about 180 KB/s). Each line has a lamp on a line status panel showing idle, busy or fault; a line in fault cannot be used. Choosing the line for a large transmission is a decision: on a slow line it takes hours.
+
+### 10.3 Layout
+
+| Part | Description |
+|---|---|
+| Equipment room | Rows of racks holding the line equipment and modems, with blinking status lamps |
+| Cable entry | The outside lines come up through a duct in the floor: the only physical sign of a world beyond the building |
+| Operator desk | The transmission terminal, with the line status panel above it |
+
+## 11. Index and catalogue room
+
+### 11.1 Purpose
+
+Holds the archive's index, which the base terminal consults to locate data (design specification §4.2). The location hints are physical: the index runs on drive cabinets in this room, and while the room is unpowered the base terminal cannot look anything up (`INDEX UNAVAILABLE`).
+
+There is one index room in every building, placed not far from the control room.
+
+### 11.2 Printed ledgers
+
+Beside the index system is a reading room of printed **index ledgers**: bound volumes on shelves. When the index is unavailable the player can still find a terminal number by reading them, but they were printed long ago: data moved since does not match them.
+
+### 11.3 Layout
+
+| Part | Description |
+|---|---|
+| Index equipment room | The drive cabinets holding the index |
+| Reading room | Shelves of ledgers, a reading table, and the **index terminal**, which queries the index directly, in more detail than the base terminal |
+
+## 12. Cable vaults and distribution frames
+
+### 12.1 Purpose
+
+The physical lines that run through the service tunnels (§7.3) end here and are cross-connected. Each cable vault holds a **distribution frame**: long iron frames of labelled terminal blocks on which lines are joined by short jumper wires.
+
+There are several cable vaults, one for each district, where the tunnels' cables converge.
+
+### 12.2 Patching
+
+Before a physical-line transfer can run between two terminals, their lines must be cross-connected at the frame. The player walks to the frame, finds the two blocks by their labels (which use the terminals' designations) and patches a jumper between them with E. Only then does the transfer run over the line. Lamps on the frame show which lines are patched and which are carrying a transfer.
+
+### 12.3 Layout
+
+| Part | Description |
+|---|---|
+| Cable vault | Where the tunnels' cable trays converge and drop into cable pits |
+| Frame room | Rows of double-sided distribution frames, dense with jumper wires |
+
+### 12.4 Character
+
+Dim, cool and cramped: the densest cabling in the building, with a faint electrical hum.
+
+## 13. Tape and media vaults
+
+### 13.1 Purpose
+
+Long-term storage on removable media: tape cartridges, slower than storage terminals. The vaults are climate-controlled (by the climate plant, §9) and secured: a media vault is a **locked area**, opened with an access file (design specification §2.4).
+
+There are one or two media vaults in every building.
+
+### 13.2 Tapes
+
+Tapes are physical objects. Each cartridge stands on a shelf labelled with its volume number. To read one, the player carries it to a tape drive at the vault's **media terminal** and mounts it. Loading and threading take seconds; seeking and rewinding take minutes, at the rates of real tape (design specification §2.2.4). Tapes are a second way of moving data by hand, beside portable drives: they hold more, but are slower to read.
+
+### 13.3 Layout
+
+| Part | Description |
+|---|---|
+| Vault | Rows of steel shelving holding thousands of cartridges, behind a heavy vault door |
+| Reading station | Tape drives and the media terminal |
+
+### 13.4 Character
+
+Cold and still: the hum of the air handling, even dim light, and every cartridge alike.
+
+## 14. Battery and switchgear rooms
+
+*Sections 14 to 17 were drafted by Claude at the user's request, following the principles of the others; they stand until revised.*
+
+### 14.1 Purpose
+
+Each district's power is distributed from its battery and switchgear room. The switchgear feeds the district's areas, so it is the natural head of a **daisy chain** (design specification §2.3): the areas it feeds can be powered only while the switchgear room itself is. The batteries are the standby supply for the switchgear's own controls, so the room can always switch, but they light nothing and power no area.
+
+There is one battery and switchgear room in each district.
+
+### 14.2 Layout
+
+| Part | Description |
+|---|---|
+| Battery room | Rows of large lead-acid cells on low racks, joined by heavy bus bars; an eyewash station by the door |
+| Switchgear room | A line of cabinets, one per feeder, each labelled with the area it feeds and a lamp showing whether the feeder is live |
+
+### 14.3 Character
+
+| Subject | Treatment |
+|---|---|
+| Colour | Grey cabinets, black cells with red and black terminals; warning signage (acid, high voltage, no naked flames) |
+| Ventilation | Extract grilles high on the walls, as battery rooms need to vent hydrogen |
+| Sound | The hum of the switchgear |
+
+## 15. Media handling rooms
+
+### 15.1 Purpose
+
+Clean rooms where drives and tapes are inspected, cleaned and duplicated. This is where the player finds **portable drives** (design specification §2.2.3): spare drives stand in racks here. The room's **duplication station** is an application terminal (§4.2) that copies between a drive and a tape and verifies the copy.
+
+There is at least one media handling room in every building.
+
+### 15.2 Layout
+
+| Part | Description |
+|---|---|
+| Anteroom | A small room between two doors, with a bench and shoe-cover dispenser, as at the entrance of a real clean room |
+| Clean room | Benches with duplication stations; racks of spare portable drives; shelves of blank tapes |
+
+### 15.3 Character
+
+| Subject | Treatment |
+|---|---|
+| Surfaces | Smooth white walls and a pale, seamless floor: the cleanest-looking place in the building |
+| Light | Bright, even and white |
+| Sound | The steady flow of filtered air |
+
+## 16. Maintenance workshops and spares stores
+
+### 16.1 Purpose
+
+Equipment is repaired here, and spare parts kept: cables, connectors, drive mechanisms, lamps, fuses. It is the one working space that looks used: tools in their places, parts in labelled bins. It holds no terminal; it is a place to find things, and a landmark.
+
+Workshops fill additional slots (§1.3).
+
+### 16.2 Layout
+
+| Part | Description |
+|---|---|
+| Workshop | Heavy workbenches with vices; tool boards on the walls with painted outlines of each tool |
+| Spares store | Steel shelving of labelled parts bins, behind a wire-mesh partition with a counter |
+
+### 16.3 Character
+
+| Subject | Treatment |
+|---|---|
+| Floor | Painted concrete, worn along the walkways |
+| Light | Fluorescent over the benches; the store dimmer |
+
+## 17. Staff facilities
+
+### 17.1 Purpose
+
+Rest rooms, a canteen, lockers and washrooms, long unused: the only sign that people once worked in the building. Nothing explains where they went; nothing is written about them. The facilities are simply there, in good order.
+
+Staff facilities fill additional slots (§1.3).
+
+### 17.2 Layout
+
+| Part | Description |
+|---|---|
+| Canteen | Rows of plain tables with chairs pushed in; a serving counter, shuttered |
+| Locker room | Rows of steel lockers, all closed, with benches between them |
+| Washrooms | Plain, tiled, with a row of basins |
+
+### 17.3 Character
+
+| Subject | Treatment |
+|---|---|
+| Light | Warmer than elsewhere; a few tubes dead |
+| Surfaces | Vinyl floor, painted walls in a softer colour than the offices |
+| Sound | Nearly silent |
+
+## 18. Open questions
 
 | # | Question |
 |---|---|
-| 1 | Required count of each kind; number of additional slots (§1.3). Fixed so far: one plant room (§4), one control room (§5) |
+| 1 | Required count of each kind; number of additional slots (§1.3). Fixed so far: one plant room (§4), one control room (§5), one climate plant (§9); several fire suppression plants, one per district (§8); two transmission rooms (§10); one index room, near the control room (§11); several cable vaults, one per district (§12); one or two media vaults (§13); one battery and switchgear room per district (§14); at least one media handling room (§15). Workshops and staff facilities fill additional slots (§16, §17) |
 | 2 | Number of areas and levels; target time to cross the building (§1.4) |
 | 3 | Size range for each kind (§1.5) |
 | 4 | Fittings for each kind (§1.6) |
@@ -349,3 +593,8 @@ A tunnel is an area like any other: it has its own breaker box.
 | 6 | Which carving method each kind uses |
 | 7 | Storage halls: exact spacing and dimensions (§2) |
 | 8 | Storage halls: what a terminal far from the player shows on its screen (§2.4) |
+| 9 | Index ledgers: how much detail they give, and when they were printed (§11.2) |
+| 10 | Index terminal: what it shows beyond the base terminal's hints (§11.3) |
+| 11 | Distribution frames: labelling of blocks; whether patches persist and can be undone (§12.2) |
+| 12 | Tapes: capacity per cartridge; how many the player can carry; where a tape's data is listed (§13.2) |
+| 13 | Review of the designs drafted by Claude (§14 to §17) |

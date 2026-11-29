@@ -30,6 +30,8 @@ func _verify_plan(seed_value: int) -> void:
 		required_total += BuildingPlan.REQUIRED[kind]
 	_verify(plan.areas.size() >= required_total + BuildingPlan.ADDITIONAL_SLOTS, label + ": every area placed")
 	_verify(plan.areas[0]["kind"] == "control_room" and plan.areas[0]["level"] == 0, label + ": control room first, on level 0")
+	for near in plan.areas.filter(func(a: Dictionary) -> bool: return BuildingPlan.NEAR_START.has(a["kind"])):
+		_verify(near["level"] == 0 and plan.hops_between(0, near["id"]) <= 2, label + ": %s near the control room" % near["designation"])
 
 	for level in plan.level_count:
 		var present := plan.areas_on(level)
@@ -40,7 +42,9 @@ func _verify_plan(seed_value: int) -> void:
 		var ordinary := present.filter(func(a: Dictionary) -> bool: return a["kind"] != "stair_core" and a["level"] == level)
 		_verify(not ordinary.is_empty(), label + ": level %d holds an area other than a core" % level)
 
-	_verify(plan.reachable_area_count(0) == plan.areas.size(), label + ": every area reachable from the control room")
+	_verify(plan.reachable_area_count(0) == plan.open_area_count(), label + ": every area but the locked ones reachable from the control room without access files")
+	for vault in plan.areas.filter(func(a: Dictionary) -> bool: return BuildingPlan.LOCKED_KINDS.has(a["kind"])):
+		_verify(plan.neighbours(vault["id"], false).is_empty() and not plan.neighbours(vault["id"]).is_empty(), label + ": %s reached only through locked doors" % vault["designation"])
 
 	for doorway in plan.doorways:
 		var a: Dictionary = plan.areas[doorway["a"]]
