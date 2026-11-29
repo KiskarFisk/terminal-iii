@@ -376,6 +376,20 @@ Remaining visual style and sound are open (§7).
 ```
 terminal-iii/
   project.godot
+  source/
+    main.tscn, main.gd          entry point; seed (`-- --seed=N`), environment, first area, player
+    generation/
+      area_layout.gd            AreaLayout: one area's cells from a seed (plain data)
+      area_builder.gd           AreaBuilder: mesh, collision, fixtures, exits, breaker box, terminal placeholder
+    rendering/
+      building_surface.gdshader procedural wall, floor and ceiling surfaces
+    player/
+      player.gd                 Player: first-person controller
+  tests/
+    generation_test.gd          headless: determinism, connectivity, exits
+                                (`godot --headless --path . -s res://tests/generation_test.gd`)
+    screenshot.tscn             renders and saves a screenshot
+                                (`godot --path . res://tests/screenshot.tscn -- --seed=N --output=PATH --yaw=DEGREES`)
   docs/
     design_specification.md   this document
     naming_conventions.md     vocabulary and form of every name and string
