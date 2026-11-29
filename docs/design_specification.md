@@ -106,7 +106,7 @@ Every file is in exactly one place unless the player copies it. This makes the d
 
 #### 2.2.2 Physical lines
 
-A minority of transfers within the building run over physical lines. Such a line follows a route through the areas between the two terminals, and every area on the route must stay powered for the whole transfer. If any area on the route loses power, the transfer breaks, as an aborted operation does in TERMINAL. The player may therefore have to keep a route powered while freeing supply elsewhere (§2.3).
+A minority of transfers within the building run over physical lines, which run through the service tunnels in cable trays (`docs/area_design.md` §7). Such a line follows a route through the areas between the two terminals, and every area on the route must stay powered for the whole transfer. If any area on the route loses power, the transfer breaks, as an aborted operation does in TERMINAL. The player may therefore have to keep a route powered while freeing supply elsewhere (§2.3).
 
 How the other transfers travel, and what can interrupt them, is open (§7).
 
@@ -208,7 +208,7 @@ The building is divided into **areas**. Generation works at two levels, both dri
 
 Two seeds therefore differ both in each area's interior and in how the areas join up.
 
-Every area is of a **kind**, and every kind has a reason for being in the archive: office corridors, storage halls, service tunnels, plant rooms, the control room, cable vaults and distribution frames, tape and media vaults, climate plant, fire suppression plant, battery and switchgear rooms, the transmission room, the index and catalogue room, media handling rooms, maintenance workshops and spares stores, stair cores and lift lobbies, and staff facilities. Kinds differ substantially in size, layout, ceiling height, materials, colour and sound; storage halls are far larger than the first area, which is typical of a small one. Most areas are sterile; some have cable runs. Each run contains a required number of each kind plus additional slots filled per seed. There is exactly one control room, where the game starts and the base terminal stands, and exactly one plant room. The building is huge: crossing it takes a long time. The reasoning and remaining questions are kept in `docs/area_design.md`.
+Every area is of a **kind**, and every kind has a reason for being in the archive: office corridors, storage halls, service tunnels, plant rooms, the control room, cable vaults and distribution frames, tape and media vaults, climate plant, fire suppression plant, battery and switchgear rooms, the transmission room, the index and catalogue room, media handling rooms, maintenance workshops and spares stores, stair cores and lift lobbies, and staff facilities. Kinds differ substantially in size, layout, ceiling height, materials, colour and sound; storage halls are far larger than the first area, which is typical of a small one. Most areas are sterile; some have cable runs. Each run contains a required number of each kind plus additional slots filled per seed. There is exactly one control room, where the game starts and the base terminal stands, and exactly one plant room. The building is huge: crossing it takes a long time. Service tunnels form a second network alongside the public routes: short cuts for a player who knows them, cramped, often dark and unsigned for the public. The reasoning and remaining questions are kept in `docs/area_design.md`.
 
 ### 3.2.1 Levels
 

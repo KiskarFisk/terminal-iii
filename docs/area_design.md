@@ -291,7 +291,53 @@ A lift need not stop at every level it passes: some serve only certain levels.
 
 Every level has the same floor-to-floor height, so that stairs and lifts line up across the building: about 4.5 m. This leaves space above lower ceilings for ducts and cable runs, as in real buildings. An area taller than one storey (such as the plant room's generator hall) spans two levels: its footprint is reserved on both, and the upper level has no area there.
 
-## 7. Open questions
+## 7. Service tunnels
+
+### 7.1 Purpose
+
+They carry services between parts of the building (power feeds, the physical data lines, ventilation and pipes) and give maintenance access to them. They were built for services first and people second.
+
+### 7.2 Role in the building plan
+
+Service tunnels form a **second network** alongside the public routes. They link areas that are far apart by corridor, so they are short cuts for a player who knows them, but they are cramped, often dark and not signed for the public. The public routes remain the signed, lit and safer way.
+
+### 7.3 Physical lines
+
+The building's physical data lines (design specification §2.2.2) run along the tunnel walls in cable trays. A physical-line transfer follows cables the player can see, and a tunnel that loses power breaks any transfer whose route passes through it. Tunnels are the principal home of cable runs.
+
+### 7.4 Power
+
+A tunnel is an area like any other: it has its own breaker box.
+
+### 7.5 Layout
+
+| Feature | Description |
+|---|---|
+| Section | Long and narrow, about 1.5–2 m wide |
+| Plan | Straight runs with right-angle turns; occasional junctions where branches leave |
+| Height changes | Short ladders or ramps where the tunnel changes height, within one level |
+| Dead ends | Real ones: a tunnel ends at a valve, a sealed hatch or a riser going up |
+
+### 7.6 Character
+
+| Subject | Treatment |
+|---|---|
+| Height | Low, about 2.2 m, lowered further by pipes and trays overhead |
+| Surfaces | Bare concrete walls and floor; chainage (distance along the tunnel) painted on the walls |
+| Light | Sparse caged bulkhead lamps on the walls rather than ceiling fluorescents: pools of light with dark stretches between |
+| Sound | Ventilation flow, the occasional tick of pipes; close, dead acoustics |
+
+### 7.7 Signage and doors
+
+| Subject | Treatment |
+|---|---|
+| Designation | Each tunnel has one, for example `ST-4` |
+| Chainage | Distance markers painted on the walls |
+| Junctions | Small plates naming the areas each branch reaches, in terse engineering style |
+| Floor strips | None; they belong to the public routes |
+| Doors | A heavy door at each end where the tunnel meets an area, opened by hand. Some tunnels are locked, and can be opened with an access file |
+
+## 8. Open questions
 
 | # | Question |
 |---|---|
