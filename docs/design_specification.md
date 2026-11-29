@@ -20,11 +20,13 @@ Unresolved items are listed in §7.
 
 ### 1.1 Summary
 
-A single-player first-person game set inside a large building. The player walks its corridors and finds a small number of terminals, each with a different function. The terminals are operated by command line, as in TERMINAL and TERMINAL II.
+A single-player first-person game set inside a large data archive. The player walks its corridors and finds a small number of terminals, each with a different function. The terminals are operated by command line, as in TERMINAL and TERMINAL II, and are used to move data between terminals and send it out of the building.
 
 ### 1.2 Setting
 
-The player is always inside the building and never sees the outside. Nothing else about the setting has been decided yet.
+The building is an operating data archive. It is not being shut down or abandoned; it holds a very large amount of data, and the player handles it.
+
+The player is simply there. No reason is given for the player's presence: nobody sent them, and nothing explains how they arrived. The player is always inside the building and never sees the outside.
 
 ### 1.3 Relation to TERMINAL and TERMINAL II
 
@@ -33,6 +35,7 @@ TERMINAL III is a separate game, not a sequel. It shares only a few elements wit
 | Element | Shared |
 |---|---|
 | Terminal interaction (command line, timed processes) | Yes (§4) |
+| File transfers and sending data out | Yes; the closest link is to TERMINAL (§2.2) |
 | Further shared elements | Open (§7) |
 | Archipelago support | No |
 | CRT presentation of the first-person view | No |
@@ -50,6 +53,8 @@ TERMINAL III is a separate game, not a sequel. It shares only a few elements wit
 | Power | Breaker box per area, switched in person; limited supply; some areas daisy-chained; power terminal shows draw and manages generation (§2.3) |
 | Hazards | Power outages, lockdowns, poison gas leaks; some areas locked from the outset (§2.4) |
 | Storyteller | An AI storyteller chooses when and where hazards happen (§2.5) |
+| File speeds | Accurate and realistic for old, robust equipment, however long that makes things take (§2.2.2) |
+| Time while program is closed | Does not pass; running transfers pause and resume on start-up |
 | Archipelago | Not supported |
 | First-person view | No CRT effect |
 | Renderer | Forward+ |
@@ -67,7 +72,44 @@ Open (§7).
 
 ### 2.2 Loop
 
-Open (§7). Gaining access to more of the building by restoring power (§2.3) is part of it.
+The loop centres on handling data, in the manner of TERMINAL:
+
+1. **Transfers between terminals.** The player starts file transfers between terminals, from small files to massive ones. Transfers are timed processes, as in TERMINAL. The player is free to walk away while one runs.
+2. **Sending data out.** Data is transmitted out of the building.
+3. **Access.** Restoring power (§2.3) gives access to more of the building, its terminals and its data.
+
+Further details are open (§7).
+
+#### 2.2.1 Physical lines
+
+A minority of transfers within the building run over physical lines. Such a line follows a route through the areas between the two terminals, and every area on the route must stay powered for the whole transfer. If any area on the route loses power, the transfer breaks, as an aborted operation does in TERMINAL. The player may therefore have to keep a route powered while freeing supply elsewhere (§2.3).
+
+How the other transfers travel, and what can interrupt them, is open (§7).
+
+#### 2.2.2 Realistic speeds
+
+Every rate involving files is accurate and realistic. The facility is advanced, but its systems are old and robust, and they run at the speeds such equipment really achieved. This holds even when a transfer takes an obtuse amount of time: the game is a grueling job simulator, and long waits are intended, not a balance problem to be tuned away.
+
+Rules:
+
+1. **Real figures.** Every link, drive and medium is given the rate of a real class of equipment of its kind (not a named product, as in TERMINAL §4.2). Figures are recorded with their source.
+2. **Real overheads.** Effective throughput is lower than the nominal rate, as it really is: framing on serial lines (10 bits per byte for asynchronous lines, as in TERMINAL), protocol overhead on networks, seek and rewind time on tape, handshakes before a link carries data.
+3. **Bottleneck model.** As in TERMINAL §2.2, a transfer runs at the rate of its slowest stage: source read, link, destination write.
+4. **No compression of time.** Durations are never shortened for pacing. If a file takes nine hours to move over the line it is on, the transfer takes nine hours.
+5. **Paused while closed.** Time does not pass while the program is closed. Running transfers are saved with their progress, paused at exit and resumed on start-up.
+
+Which equipment the facility has, and so its rates, is open (§7). For scale, typical figures for older robust equipment:
+
+| Equipment class | Nominal rate | Effective, approximately |
+|---|---|---|
+| Asynchronous serial line | 9 600 bit/s | 960 bytes/s |
+| Asynchronous serial line | 115 200 bit/s | 11.5 KB/s |
+| Leased digital line (T1) | 1.544 Mbit/s | 180 KB/s |
+| Coaxial Ethernet | 10 Mbit/s | 0.8–1 MB/s |
+| Open-reel or cartridge tape | — | 0.2–1.5 MB/s, plus seek and rewind of minutes |
+| Older SCSI hard disk | — | 1–5 MB/s sustained |
+
+At these rates, 1 GB over a 115 200 bit/s line takes about 24 hours, and over coaxial Ethernet about 20 minutes.
 
 ### 2.3 Power
 
@@ -111,7 +153,7 @@ Principles:
 2. **Fairness.** A hazard is never started when it cannot be survived or resolved. For example, a gas leak is never started where the player cannot reach the environmental terminal, and no two lethal hazards run at once. In particular, a power outage is never started if it would leave the player unable to reach the breaker box needed to undo it, since unpowered lifts stop (§2.3).
 
    Before starting a hazard, the storyteller applies it to a copy of the building's state and searches the result: from the player's position, treating stopped lifts and lockdown-sealed doors as impassable, every breaker box, terminal or exit the hazard requires must remain reachable. A hazard that fails the check is not started.
-3. **Relevance.** The choice of hazard and target area depends on the player's situation: where the player is, which areas are powered, and what the player is trying to reach.
+3. **Relevance.** The choice of hazard and target area depends on the player's situation: where the player is, which areas are powered, what the player is trying to reach, and which transfers are running. A long transfer in progress is a natural moment for something to go wrong.
 4. **Escalation.** The pressure the storyteller applies grows as the game progresses.
 
 Warning signs before a hazard (sounds, flickering lights), the tension model's details, and whether the storyteller's choices are seeded are open (§7).
@@ -307,7 +349,7 @@ terminal-iii/
 | 1 | Goal |
 | 2 | Gameplay loop |
 | 3 | Elements shared with TERMINAL and TERMINAL II, beyond terminal interaction |
-| 4 | Setting: what the building is and who the player is |
+| 4 | Setting: what the archive's data is; where data sent out goes |
 | 5 | Whether the player can enter a seed; cell size; room size limits |
 | 6 | Size of the building; number of areas |
 | 7 | Function of each terminal |
@@ -322,3 +364,5 @@ terminal-iii/
 | 16 | Wayfinding: how many areas have signs or strips; whether strips glow in dark areas; destination names |
 | 17 | Power: supply size; what managing generation involves at the power terminal |
 | 18 | Storyteller: tension model; warning signs; whether its choices are seeded |
+| 19 | Transfers: how non-physical transfers travel and what interrupts them; whether a broken transfer loses all progress |
+| 20 | Equipment: the facility's links, drives and media, and hence its rates; the era they belong to; file sizes |
