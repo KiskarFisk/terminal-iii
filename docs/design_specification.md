@@ -9,7 +9,7 @@
 | Engine | Godot 4.7, GDScript, Forward+ renderer |
 | Author | Kiskar Fisk |
 | Target platform | Windows 11 (64-bit) |
-| Status | Draft 0, outline; goal and gameplay loop not yet defined |
+| Status | Draft 0, outline; loop defined in outline, no ending (§2.1) |
 | Date | 2026-11-28 |
 
 Unresolved items are listed in §7.
@@ -20,7 +20,7 @@ Unresolved items are listed in §7.
 
 ### 1.1 Summary
 
-A single-player first-person game set inside a large data archive. The player walks its corridors and finds a small number of terminals, each with a different function. The terminals are operated by command line, as in TERMINAL and TERMINAL II, and are used to move data between terminals and send it out of the building.
+A single-player first-person game set inside a large data archive. The player walks its corridors among a very large number of terminals: a few with special functions, others running applications, and banks of numbered storage terminals holding the archive's data. The terminals are operated by command line, as in TERMINAL and TERMINAL II. The player finds data, moves it between terminals (over the building's links or by carrying a drive), runs it through applications, and sends it out of the building.
 
 ### 1.2 Setting
 
@@ -40,7 +40,11 @@ TERMINAL III is a separate game, not a sequel. It shares only a few elements wit
 | Archipelago support | No |
 | CRT presentation of the first-person view | No |
 
-### 1.4 Decisions recorded
+### 1.4 Principle: diegesis
+
+As much as possible is diegetic: every mechanism exists in the world and makes sense there. Data sits on real storage in a real place, moves over a real link or in a drive the player carries, and is found by asking a terminal or by walking. Mechanisms with no in-world explanation (TERMINAL's money and catalogue are the example to avoid) are not used. A proposed mechanism that cannot be explained in the world is redesigned or dropped.
+
+### 1.5 Decisions recorded
 
 | Subject | Decision |
 |---|---|
@@ -48,12 +52,16 @@ TERMINAL III is a separate game, not a sequel. It shares only a few elements wit
 | Perspective | First person |
 | Map | Procedurally generated (or a similar method); finite, not infinite |
 | Exterior | Never seen |
-| Terminals | About six, each with a different function |
+| Terminals | Very many: special-function terminals, application terminals, and banks of numbered storage terminals (§4) |
+| Goal | No ending for now; open-ended job simulator. May change (§2.1) |
+| Work | Work orders issued by the building, retrieval requests from outside, and files that grant access (§2.2) |
+| Data | All of the archive's data exists from the start, on specific terminals; moving and copying differ (§2.2.1) |
+| Diegesis | Everything as diegetic as possible (§1.4) |
 | Terminal interaction | In the manner of TERMINAL and TERMINAL II |
 | Power | Breaker box per area, switched in person; limited supply; some areas daisy-chained; power terminal shows draw and manages generation (§2.3) |
 | Hazards | Power outages, lockdowns, poison gas leaks; some areas locked from the outset (§2.4) |
 | Storyteller | An AI storyteller chooses when and where hazards happen (§2.5) |
-| File speeds | Accurate and realistic for old, robust equipment, however long that makes things take (§2.2.2) |
+| File speeds | Accurate and realistic for old, robust equipment, however long that makes things take (§2.2.4) |
 | Time while program is closed | Does not pass; running transfers pause and resume on start-up |
 | Archipelago | Not supported |
 | First-person view | No CRT effect |
@@ -68,25 +76,45 @@ TERMINAL III is a separate game, not a sequel. It shares only a few elements wit
 
 ### 2.1 Goal
 
-Open (§7).
+There is no ending for now. The game is an open-ended job simulator: the work continues for as long as the player chooses. This may change.
 
 ### 2.2 Loop
 
-The loop centres on handling data, in the manner of TERMINAL:
+The loop centres on handling data, in the manner of TERMINAL.
 
-1. **Transfers between terminals.** The player starts file transfers between terminals, from small files to massive ones. Transfers are timed processes, as in TERMINAL. The player is free to walk away while one runs.
-2. **Sending data out.** Data is transmitted out of the building.
-3. **Access.** Restoring power (§2.3) gives access to more of the building, its terminals and its data.
+**Where work comes from:**
 
-Further details are open (§7).
+| Source | Description |
+|---|---|
+| Work orders | The building issues work orders at the base terminal as though an operator were present, such as moving a data set to a given terminal or transmitting it. Nobody sent the player; the player answers the queue because they are there |
+| Retrieval requests | Requests arrive from outside for particular records. The player finds them, prepares them and sends them out. The requester is never identified |
+| Access files | Some files are themselves access to a locked area. The player brings an access file to the base terminal and runs it through an application there, which opens the area. The file can then be safely deleted |
 
-#### 2.2.1 Physical lines
+**What the player does:**
+
+1. **Locate.** Find where the data is. The base terminal helps (§4.2), but some files are in places the player would not expect.
+2. **Move or copy.** Transfer files between terminals, from small files to massive ones, over the building's links (§2.2.2) or by carrying a drive (§2.2.3). Transfers are timed processes, as in TERMINAL; the player is free to walk away while one runs.
+3. **Process.** Run files through applications on application terminals (§4.2). Some files must pass through several terminals in turn before they are ready.
+4. **Send out.** Transmit the prepared data out of the building.
+5. **Gain access.** Restore power (§2.3) and deliver access files to reach more of the building, its terminals and its data.
+
+#### 2.2.1 The archive's data
+
+All of the archive's data exists from the start of the game: simulated terabytes, already stored on specific storage terminals, determined by the seed. Nothing is generated on demand when a work order or request appears; the order refers to data that has been sitting in its place all along.
+
+Every file is in exactly one place unless the player copies it. This makes the difference between moving and copying meaningful: a moved file is gone from where it was, and a copy occupies real capacity on the destination. What further consequences a move has is open (§7).
+
+#### 2.2.2 Physical lines
 
 A minority of transfers within the building run over physical lines. Such a line follows a route through the areas between the two terminals, and every area on the route must stay powered for the whole transfer. If any area on the route loses power, the transfer breaks, as an aborted operation does in TERMINAL. The player may therefore have to keep a route powered while freeing supply elsewhere (§2.3).
 
 How the other transfers travel, and what can interrupt them, is open (§7).
 
-#### 2.2.2 Realistic speeds
+#### 2.2.3 Portable drives
+
+The player can carry a drive, perhaps two, and move data by hand: connect the drive at one terminal, write the files to it, walk it to another terminal and read them off. Writing and reading run at the drive's real rate (§2.2.4); the walk takes as long as the walk. Carrying a drive avoids slow links and unpowered routes. Number of drives, their capacity and interface are open (§7).
+
+#### 2.2.4 Realistic speeds
 
 Every rate involving files is accurate and realistic. The facility is advanced, but its systems are old and robust, and they run at the speeds such equipment really achieved. This holds even when a transfer takes an obtuse amount of time: the game is a grueling job simulator, and long waits are intended, not a balance problem to be tuned away.
 
@@ -141,7 +169,7 @@ An unpowered area loses:
 | Lockdown | An area's doors close, sealing it off; the player may be shut in or shut out | Ends when its timer expires; the timer can be shortened from the base terminal (§4.2) |
 | Poison gas leak | Gas fills a specific area. Contact kills the player after a short time | The environmental terminal (§4.2) |
 
-Apart from lockdowns, some areas are locked from the outset, closed off by doors. How a locked area is opened is open (§7).
+Apart from lockdowns, some areas are locked from the outset, closed off by doors. A locked area is opened with its access file, run through the access application on the base terminal (§2.2).
 
 ### 2.5 Storyteller
 
@@ -271,22 +299,32 @@ Signs carry text without external art: lettering is drawn with the IBM font ROM 
 
 ### 4.1 Placement
 
-There are about six terminals in the building. How they are placed relative to the generated layout is open (§7).
+There are very many terminals in the building. Certain storage areas hold banks of many terminals, each marked only by a number or similar designation. Nothing on a storage terminal's casing says what data it holds, so the player must remember exactly which terminal accesses what. How terminals are placed relative to the generated layout, and the designation scheme, are open (§7).
 
-### 4.2 Functions
+### 4.2 Kinds
 
-Each terminal has its own function.
+| Kind | Function |
+|---|---|
+| Special | One of a kind, each with its own function (below) |
+| Application | Runs an application that files are processed through, such as converting, decrypting or verifying (the set is open, §7). Some files need several applications on several terminals in turn |
+| Storage | Holds part of the archive's data (§2.2.1). Found in banks in storage areas |
+
+Special terminals:
 
 | Terminal | Function |
 |---|---|
-| Base | The first terminal in the game. Can shorten lockdown timers (§2.4); other functions open |
+| Base | The first terminal in the game. Shows work orders and retrieval requests (§2.2). Helps find where data is. Runs the access application that opens locked areas from their access files (§2.4). Can shorten lockdown timers (§2.4) |
 | Power | Shows power draw and manages power generation (§2.3) |
 | Environmental | Deals with poison gas leaks (§2.4) |
-| Remaining (about three) | Open (§7) |
+| Others | Open (§7) |
+
+How much the base terminal reveals about a file's location (an exact terminal, or only an area or a bank) is open (§7).
 
 ### 4.3 Interaction
 
 Operating a terminal works as in TERMINAL and TERMINAL II: commands are typed at a prompt, and `HELP` lists the available commands. Each terminal's screen is drawn by TERMINAL's display pipeline (text buffer, font ROM character generator, phosphor persistence, beam), reused unchanged and shown on the terminal's screen in the world. The first-person view itself carries no CRT effect.
+
+With very many terminals, running a full pipeline for every screen at once is too expensive. Only the terminal in use, and those near the player, run the live pipeline; distant screens show their last frame or update rarely.
 
 How the player switches between walking and using a terminal is open (§7).
 
@@ -346,17 +384,17 @@ terminal-iii/
 
 | # | Item |
 |---|---|
-| 1 | Goal |
-| 2 | Gameplay loop |
+| 1 | Goal: whether an ending is added later |
+| 2 | Work: form and frequency of work orders and requests; what completing them yields in the world |
 | 3 | Elements shared with TERMINAL and TERMINAL II, beyond terminal interaction |
 | 4 | Setting: what the archive's data is; where data sent out goes |
 | 5 | Whether the player can enter a seed; cell size; room size limits |
 | 6 | Size of the building; number of areas |
-| 7 | Function of each terminal |
-| 8 | Terminal placement rules |
+| 7 | Terminals: remaining special terminals; set of applications; how much the base terminal reveals about locations |
+| 8 | Terminal placement rules; designation scheme for storage terminals; number of terminals |
 | 9 | Switching between walking and terminal use |
 | 10 | Visual style, lighting, sound |
-| 11 | Hazards: lockdown durations; how a locked area is opened; how gas is dealt with at the environmental terminal; time to death in gas; further hazards |
+| 11 | Hazards: lockdown durations; how gas is dealt with at the environmental terminal; time to death in gas; further hazards |
 | 12 | Saving |
 | 13 | Areas: what distinguishes them; which areas must be on a different level |
 | 14 | Connections: proportions of each type; number of levels |
@@ -366,3 +404,5 @@ terminal-iii/
 | 18 | Storyteller: tension model; warning signs; whether its choices are seeded |
 | 19 | Transfers: how non-physical transfers travel and what interrupts them; whether a broken transfer loses all progress |
 | 20 | Equipment: the facility's links, drives and media, and hence its rates; the era they belong to; file sizes |
+| 21 | Data: total size; how files and sets are named and catalogued; consequences of moving rather than copying |
+| 22 | Portable drives: number, capacity, interface |
