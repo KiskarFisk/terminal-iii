@@ -55,7 +55,7 @@ func _verify_area(plan: BuildingPlan, area: Dictionary, level: int, label: Strin
 		var units := layout.props.filter(func(p: Dictionary) -> bool: return p["kind"] == "generator")
 		_verify(units.size() >= AreaLayout.PLANT_UNITS_MIN and units.size() <= AreaLayout.PLANT_UNITS_MAX, label + ": four to six generating sets")
 		_verify(units.filter(func(p: Dictionary) -> bool: return p["running"]).size() == AreaLayout.PLANT_UNITS_RUNNING, label + ": two sets running")
-		_verify(layout.props.any(func(p: Dictionary) -> bool: return p["kind"] == "power_terminal"), label + ": power terminal placed")
+		_verify(layout.props.any(func(p: Dictionary) -> bool: return p.get("designation") == "POWER TERMINAL"), label + ": power terminal placed")
 	if area["kind"] == "fire_suppression":
 		var valves := layout.props.filter(func(p: Dictionary) -> bool: return p["kind"] == "selector_valve")
 		_verify(valves.size() >= 1 or plan.protected_zones(area).is_empty(), label + ": a selector valve for its zones")
@@ -65,11 +65,18 @@ func _verify_area(plan: BuildingPlan, area: Dictionary, level: int, label: Strin
 			_verify(reachable.has(cell), label + ": cylinder on a reachable cell")
 	if area["kind"] == "climate_plant":
 		_verify(layout.props.any(func(p: Dictionary) -> bool: return p["kind"] == "air_handling_unit"), label + ": at least one air handling unit")
-		_verify(layout.props.any(func(p: Dictionary) -> bool: return p["kind"] == "environmental_terminal"), label + ": environmental terminal placed")
-	if area["kind"] in ["plant_room", "fire_suppression", "climate_plant"]:
+		_verify(layout.props.any(func(p: Dictionary) -> bool: return p.get("designation") == "ENVIRONMENTAL TERMINAL"), label + ": environmental terminal placed")
+	var terminal_of := {"transmission_room": "TRANSMISSION TERMINAL", "index_room": "INDEX TERMINAL",
+		"media_vault": "MEDIA TERMINAL", "media_handling": "DUPLICATION STATION"}
+	if terminal_of.has(area["kind"]):
+		_verify(layout.props.any(func(p: Dictionary) -> bool: return p.get("designation") == terminal_of[area["kind"]]), label + ": %s placed" % terminal_of[area["kind"]])
+	if area["kind"] in ["index_room", "cable_vault", "media_vault", "battery_room", "maintenance_workshop", "staff_facilities"]:
+		_verify(not layout.instanced.is_empty(), label + ": furnished")
+	if area["kind"] not in ["control_room", "office_corridors", "stair_core", "service_tunnel", "storage_set"]:
+		_verify(reachable.size() == layout.open_cell_count(), label + ": every room reachable")
 		for prop in layout.props:
 			var cell := Vector2i(floori(prop["position"].x / layout.cell_size), floori(prop["position"].z / layout.cell_size))
-			_verify(reachable.has(cell), label + ": %s on a reachable cell" % prop["kind"])
+			_verify(prop["kind"] == "sound" or reachable.has(cell), label + ": %s on a reachable cell" % prop["kind"])
 
 	var first: Dictionary = layout.exits[0]
 	var side: Vector2i = first["side"]

@@ -521,7 +521,7 @@ func _place_suite_exits() -> void:
 # for_area() generates the interior of one area of a BuildingPlan on one level, sized to
 # its footprint and with its doorways where the plan put them. Each doorway is the area's
 # own wall cell, opened; a short passage joins it to the nearest open cell of the interior.
-# Kinds without a design of their own built yet use the corridor maze as a stand-in
+# Every kind has a layout of its own
 # (docs/area_design.md).
 
 const OFFICE_CEILING := 2.4
@@ -558,8 +558,24 @@ static func for_area(plan: BuildingPlan, area: Dictionary, level: int) -> AreaLa
 			layout = generate_climate_plant(seed_value, size, exits_wanted)
 		"fire_suppression":
 			layout = generate_fire_suppression(seed_value, plan, area, exits_wanted)
+		"transmission_room":
+			layout = generate_transmission_room(seed_value, size, exits_wanted)
+		"index_room":
+			layout = generate_index_room(seed_value, size, exits_wanted)
+		"cable_vault":
+			layout = generate_cable_vault(seed_value, size, exits_wanted)
+		"media_vault":
+			layout = generate_media_vault(seed_value, size, exits_wanted)
+		"battery_room":
+			layout = generate_battery_room(seed_value, plan, area, exits_wanted)
+		"media_handling":
+			layout = generate_media_handling(seed_value, size, exits_wanted)
+		"maintenance_workshop":
+			layout = generate_maintenance_workshop(seed_value, size, exits_wanted)
+		"staff_facilities":
+			layout = generate_staff_facilities(seed_value, size, exits_wanted)
 		_:
-			layout = generate_maze_to_fit(seed_value, size, exits_wanted)
+			push_error("AreaLayout: no layout for kind %s" % area["kind"])
 	return layout
 
 
@@ -663,21 +679,6 @@ func _carve_offices() -> void:
 			var centre := (Vector2(from) + Vector2(to) + Vector2.ONE) * 0.5
 			fixtures.append({"position": _metres(centre), "energy": 0.7})
 			along += 4
-
-
-## The corridor maze sized to a footprint: as many lattice nodes as fit, the remainder solid.
-static func generate_maze_to_fit(seed_value: int, area_size: Vector2i, wanted: Array) -> AreaLayout:
-	var layout := generate(seed_value, Vector2i(maxi(area_size.x / NODE_PITCH, 2), maxi(area_size.y / NODE_PITCH, 2)), false)
-	if layout.size != area_size:
-		var fitted := PackedByteArray()
-		fitted.resize(area_size.x * area_size.y)
-		for z in mini(layout.size.y, area_size.y):
-			for x in mini(layout.size.x, area_size.x):
-				fitted[z * area_size.x + x] = layout.cells[z * layout.size.x + x]
-		layout.size = area_size
-		layout.cells = fitted
-	layout._apply_exits(wanted)
-	return layout
 
 
 # ---------------------------------------------------------------------------
@@ -1145,7 +1146,8 @@ static func generate_plant_room(seed_value: int, plan: BuildingPlan, area: Dicti
 	return layout
 
 
-## The cells inside each doorway and around them, as a set: where nothing is to stand.
+## The cells inside each doorway and around them, and around the openings between rooms, as a
+## set: where nothing is to stand.
 func _exit_clearance() -> Dictionary:
 	var clear := {}
 	for exit in exits:
@@ -1155,6 +1157,10 @@ func _exit_clearance() -> Dictionary:
 		for dz in range(-1, 2):
 			for dx in range(-1, 2):
 				clear[inside + Vector2i(dx, dz)] = true
+	for opening in _openings:
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				clear[opening + Vector2i(dx, dz)] = true
 	return clear
 
 
@@ -1179,7 +1185,8 @@ func _mirrored_frame() -> Dictionary:
 		var a := -along if flip_along else along
 		var c := -across if flip_across else across
 		return Vector3(a, 0.0, c) if along_x else Vector3(c, 0.0, a)
-	return {"length": length, "breadth": breadth, "cell": cell, "point": point, "direction": direction}
+	_frame = {"length": length, "breadth": breadth, "cell": cell, "point": point, "direction": direction}
+	return _frame
 
 
 func _carve_plant_room() -> Dictionary:
@@ -1311,7 +1318,7 @@ func _furnish_plant_room(frame: Dictionary, plan: BuildingPlan, area: Dictionary
 			[point.call(room_middle, s + 0.45), direction.call(0.0, 1.0)],
 			[point.call(room_middle - 1.5, s + 0.45), direction.call(0.0, 1.0)]]:
 		if not clear.has(cell_of.call(place[0])):
-			props.append({"kind": "power_terminal", "position": place[0], "yaw": yaw_of.call(place[1]), "lines": lines})
+			props.append({"kind": "terminal", "designation": "POWER TERMINAL", "position": place[0], "yaw": yaw_of.call(place[1]), "lines": lines})
 			break
 
 
@@ -1470,7 +1477,7 @@ func _furnish_fire_suppression(plan: BuildingPlan, area: Dictionary) -> void:
 	for x in range(2, size.x - 1, 4):
 		for z in range(2, size.y - 1, 4):
 			fixtures.append({"position": _metres(Vector2(x, z) + Vector2(0.5, 0.5)), "energy": 1.2})
-	props.append({"kind": "hiss", "position": point.call(length * s * 0.5, middle_across) + Vector3.UP * 2.0, "yaw": 0.0})
+	props.append({"kind": "sound", "position": point.call(length * s * 0.5, middle_across) + Vector3.UP * 2.0, "yaw": 0.0, "stream": "hiss", "powered": false, "volume": -22.0})
 
 
 # ---------------------------------------------------------------------------
@@ -1617,10 +1624,765 @@ func _furnish_climate_plant(frame: Dictionary) -> void:
 			[point.call(3.5 * s, s + 0.45), direction.call(0.0, 1.0)],
 			[point.call(1.8 * s, s + 0.45), direction.call(0.0, 1.0)]]:
 		if not clear.has(cell_of.call(place[0])):
-			props.append({"kind": "environmental_terminal", "position": place[0], "yaw": yaw_of.call(place[1]), "lines": lines})
+			props.append({"kind": "terminal", "designation": "ENVIRONMENTAL TERMINAL", "position": place[0], "yaw": yaw_of.call(place[1]), "lines": lines})
 			break
 
 	for x in range(2, size.x - 1, 4):
 		for z in range(2, size.y - 1, 4):
 			if is_open(Vector2i(x, z)):
 				fixtures.append({"position": _metres(Vector2(x, z) + Vector2(0.5, 0.5)), "energy": 1.3})
+
+
+# ---------------------------------------------------------------------------
+# The smaller kinds (docs/area_design.md sections 10 to 17)
+# ---------------------------------------------------------------------------
+#
+# Each is a hall divided along its long axis into rooms by walls, each wall with an opening two
+# cells wide, and furnished in the frame of _mirrored_frame(): metres along the long axis and
+# across it. The helpers place solids, lamps, lettering and instanced items in that frame.
+
+const PLATE := Color(0.86, 0.85, 0.8)
+const INK := Color(0.08, 0.08, 0.08)
+const BOARD := Color(0.1, 0.1, 0.1)
+const RACK_GREY := Color(0.2, 0.21, 0.22)
+const CABINET_GREY := Color(0.42, 0.44, 0.42)
+const LAMP_GREEN := Color(0.1, 0.9, 0.2)
+const LAMP_AMBER := Color(0.95, 0.6, 0.1)
+const LAMP_RED := Color(0.9, 0.1, 0.05)
+const TAPE_SIZE := Vector3(0.025, 0.11, 0.125)
+
+## Small lamps: { "position", "yaw", "colour", "lit": bool, "blink": bool }. Lit lamps are on the
+## area's circuit; blinking ones flicker at random while it has power.
+var indicators: Array[Dictionary] = []
+## Instanced boxes without collision: { "size": Vector3, "colour": Color, "yaw": float,
+## "positions": Array of Vector3 (centres) }.
+var instanced: Array[Dictionary] = []
+## The frame of _mirrored_frame().
+var _frame := {}
+## The rooms of a divided hall: each [from, to] in metres along; every room spans the breadth.
+var _rooms: Array = []
+## Cells where nothing is to stand (_exit_clearance()).
+var _clear := {}
+## The cells of the openings between rooms.
+var _openings: Array[Vector2i] = []
+
+
+## A hall divided into rooms at the given fractions of its length, with its doorways applied.
+static func _divided(seed_value: int, area_size: Vector2i, wanted: Array, fractions: Array, ceiling: float) -> AreaLayout:
+	var layout := AreaLayout.new()
+	layout._begin(seed_value, area_size)
+	layout.ceiling_height = ceiling
+	layout._mirrored_frame()
+	layout._carve_rooms(fractions)
+	layout._apply_exits(wanted)
+	layout._clear = layout._exit_clearance()
+	return layout
+
+
+func _carve_rooms(fractions: Array) -> void:
+	var length: int = _frame["length"]
+	var breadth: int = _frame["breadth"]
+	var cell: Callable = _frame["cell"]
+	_open_cells(Vector2i.ONE, size - Vector2i(2, 2))
+	var walls: Array = []
+	var start := 1
+	for fraction: float in fractions:
+		var wall := clampi(roundi(1 + (length - 2) * fraction), start + 3, length - 5)
+		var opening := _rng.randi_range(2, breadth - 4)
+		for across in range(1, breadth - 1):
+			var here: Vector2i = cell.call(wall, across)
+			cells[here.y * size.x + here.x] = CELL_OPEN if across == opening or across == opening + 1 else CELL_SOLID
+		_openings.append(cell.call(wall, opening))
+		_openings.append(cell.call(wall, opening + 1))
+		walls.append(wall)
+		start = wall + 1
+	walls.append(length - 1)
+	start = 1
+	for wall: int in walls:
+		_rooms.append([start * cell_size, wall * cell_size])
+		var a: Vector2i = cell.call(start, 1)
+		var b: Vector2i = cell.call(wall - 1, breadth - 2)
+		room_cells.append(Rect2i(a.min(b), (a - b).abs() + Vector2i.ONE))
+		start = wall + 1
+
+
+func _at(along: float, across: float, height := 0.0) -> Vector3:
+	var point: Vector3 = (_frame["point"] as Callable).call(along, across)
+	return point + Vector3.UP * height
+
+
+func _facing(along: float, across: float) -> Vector3:
+	return (_frame["direction"] as Callable).call(along, across)
+
+
+static func _yaw(facing: Vector3) -> float:
+	return atan2(facing.x, facing.z)
+
+
+func _lengthwise() -> float:
+	return _yaw(_facing(1.0, 0.0))
+
+
+func _across_end() -> float:
+	return (_frame["breadth"] - 1) * cell_size
+
+
+func _middle_across() -> float:
+	return _frame["breadth"] * cell_size * 0.5
+
+
+func _cell_at(along: float, across: float) -> Vector2i:
+	var point := _at(along, across)
+	return Vector2i(floori(point.x / cell_size), floori(point.z / cell_size))
+
+
+## A solid box with collision, standing on `bottom`, its sides given along and across the frame.
+func _put(along: float, across: float, bottom: float, size_along: float, size_up: float, size_across: float, colour: Color) -> void:
+	solids.append({"centre": _at(along, across, bottom + size_up * 0.5), "size": Vector3(size_across, size_up, size_along),
+		"yaw": _lengthwise(), "colour": colour})
+
+
+func _label(along: float, across: float, height: float, facing: Vector3, text: String, glyph := 0.05, ink := INK, background := PLATE, board := false) -> void:
+	signs.append({"text": text, "position": _at(along, across, height), "yaw": _yaw(facing), "glyph_height": glyph,
+		"ink": ink, "background": background, "board": board})
+
+
+func _lamp(along: float, across: float, height: float, facing: Vector3, colour: Color, lit := true, blink := false) -> void:
+	indicators.append({"position": _at(along, across, height), "yaw": _yaw(facing), "colour": colour, "lit": lit, "blink": blink})
+
+
+## A new group of instanced boxes, to be filled with _place().
+func _group(size_along: float, size_up: float, size_across: float, colour: Color) -> Dictionary:
+	var group := {"size": Vector3(size_across, size_up, size_along), "colour": colour, "yaw": _lengthwise(), "positions": []}
+	instanced.append(group)
+	return group
+
+
+func _place(group: Dictionary, along: float, across: float, height: float) -> void:
+	group["positions"].append(_at(along, across, height))
+
+
+## Whether a rectangle of floor is open and clear of the doorways and openings.
+func _floor_free(along_a: float, along_b: float, across_a: float, across_b: float) -> bool:
+	var along := minf(along_a, along_b)
+	while true:
+		var across := minf(across_a, across_b)
+		while true:
+			var here := _cell_at(along, across)
+			if _clear.has(here) or not is_open(here):
+				return false
+			if across >= maxf(across_a, across_b):
+				break
+			across = minf(across + 0.5, maxf(across_a, across_b))
+		if along >= maxf(along_a, along_b):
+			break
+		along = minf(along + 0.5, maxf(along_a, along_b))
+	return true
+
+
+## Centres of as many items of the given pitch as fit between two positions, centred between them.
+static func _spread(from: float, to: float, pitch: float) -> Array:
+	var count := floori((to - from) / pitch)
+	var result := []
+	for i in count:
+		result.append((from + to - (count - 1) * pitch) * 0.5 + i * pitch)
+	return result
+
+
+## Stretches of one long wall of a room, at least a metre long, with `depth` of floor clear in
+## front of the wall: each [from, to] in metres along. `inward` is +1 for the wall at the near
+## side (across = one cell), -1 for the far side.
+func _wall_runs(room: Array, wall_across: float, inward: float, depth: float) -> Array:
+	var runs := []
+	var from := -1.0
+	var along: float = room[0] + 0.3
+	var last := along
+	while along <= room[1] - 0.3:
+		var free := _floor_free(along, along, wall_across + inward * 0.1, wall_across + inward * (depth + 0.5))
+		if free and from < 0.0:
+			from = along
+		if not free and from >= 0.0:
+			if last - from >= 1.0:
+				runs.append([from, last])
+			from = -1.0
+		if free:
+			last = along
+		along += 0.5
+	if from >= 0.0 and last - from >= 1.0:
+		runs.append([from, last])
+	return runs
+
+
+## Shelving against a wall over a run: a solid carcass, and on each shelf a row of items showing
+## at its front (instanced), each of `item` size (along, up, deep) at the given pitch, coloured at
+## random from the colours given.
+func _shelving(run: Array, wall_across: float, inward: float, depth: float, height: float, levels: int, item: Vector3, pitch: float, colours: Array, carcass: Color) -> void:
+	_put((run[0] + run[1]) * 0.5, wall_across + inward * depth * 0.5, 0.0, run[1] - run[0], height, depth, carcass)
+	var groups := []
+	for colour in colours:
+		groups.append(_group(item.x, item.y, item.z, colour))
+	var boards := _group(run[1] - run[0], 0.025, 0.04, carcass.darkened(0.2))
+	var front := wall_across + inward * (depth - item.z * 0.5 + 0.01)
+	for level in levels:
+		var bottom := 0.2 + level * (height - 0.3) / levels
+		_place(boards, (run[0] + run[1]) * 0.5, wall_across + inward * (depth - 0.01), bottom - 0.0125)
+		for along in _spread(run[0], run[1], pitch):
+			_place(groups[_rng.randi_range(0, groups.size() - 1)], along, front, bottom + item.y * 0.5)
+
+
+## A terminal at the first of the places ([along, across, facing]) not before a doorway.
+func _place_terminal(designation: String, lines: Array, places: Array) -> void:
+	for place: Array in places:
+		if not _clear.has(_cell_at(place[0], place[1])) and is_open(_cell_at(place[0], place[1])):
+			props.append({"kind": "terminal", "designation": designation, "position": _at(place[0], place[1]),
+				"yaw": _yaw(place[2]), "lines": lines})
+			return
+
+
+func _fixture_grid(energy: float, colour := Color(0, 0, 0, 0), dead_chance := 0.0) -> void:
+	for x in range(2, size.x - 1, 4):
+		for z in range(2, size.y - 1, 4):
+			if not is_open(Vector2i(x, z)):
+				continue
+			var fixture := {"position": _metres(Vector2(x, z) + Vector2(0.5, 0.5)), "energy": energy}
+			if colour.a > 0.0:
+				fixture["colour"] = colour
+			if _rng.randf() < dead_chance:
+				fixture["dead"] = true
+			fixtures.append(fixture)
+
+
+func _sound(stream: String, powered: bool, volume_db: float) -> void:
+	props.append({"kind": "sound", "position": _at(_frame["length"] * cell_size * 0.5, _middle_across(), 2.0), "yaw": 0.0,
+		"stream": stream, "powered": powered, "volume": volume_db})
+
+
+## The point on the wall beside a doorway, on the side away from the breaker box, at the given
+## height, and the direction into the area; empty where there is no wall there.
+func _beside_doorway(exit: Dictionary, height: float) -> Array:
+	var side: Vector2i = exit["side"]
+	var right := Vector2i(-side.y, side.x)
+	var inside_point: Vector3 = exit["position"] - Vector3(side.x, 0.0, side.y) * cell_size * 0.5
+	var inside := Vector2i(floori(inside_point.x / cell_size), floori(inside_point.z / cell_size))
+	if is_open(inside + side - right) or not is_open(inside - right):
+		return []
+	return [exit["position"] - Vector3(right.x, 0.0, right.y) * 1.0 + Vector3.UP * height, Vector3(-side.x, 0.0, -side.y)]
+
+
+## The end of a room with no doorway before its middle: [wall position along, inward sign].
+func _clear_end(room: Array) -> Array:
+	if _clear.has(_cell_at(room[1] - 0.6, _middle_across())):
+		return [room[0], 1.0]
+	return [room[1], -1.0]
+
+
+# --- Transmission room (section 10) ----------------------------------------
+#
+# One room: the operator desk with the transmission terminal at one end, the line status panel
+# on the wall above it; rows of line equipment racks; the cable entry duct at the far end.
+
+const TRANSMISSION_LINES := [["1", "ASYNCHRONOUS SERIAL", "9600 BIT/S"], ["2", "ASYNCHRONOUS SERIAL", "9600 BIT/S"],
+	["3", "ASYNCHRONOUS SERIAL", "9600 BIT/S"], ["4", "ASYNCHRONOUS SERIAL", "9600 BIT/S"], ["5", "LEASED DIGITAL", "180 KB/S"]]
+
+
+static func generate_transmission_room(seed_value: int, area_size: Vector2i, wanted: Array) -> AreaLayout:
+	var layout := _divided(seed_value, area_size, wanted, [], 3.0)
+	layout.floor_colour = Color(0.36, 0.38, 0.4)
+	layout.floor_tile_size = 0.6
+	layout._furnish_transmission_room()
+	return layout
+
+
+func _furnish_transmission_room() -> void:
+	var room: Array = _rooms[0]
+	var mid := _middle_across()
+	var across_end := _across_end()
+	var s := cell_size
+	var end := _clear_end(room)
+	var desk: float = end[0]
+	var inward: float = end[1]
+	var facing := _facing(inward, 0.0)
+	var lines := ["OUTGOING LINES", "", "LINE  CLASS                RATE        STATE"]
+	for line: Array in TRANSMISSION_LINES:
+		lines.append("%-5s %-20s %-11s IDLE" % line)
+	lines.append_array(["", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""])
+	_place_terminal("TRANSMISSION TERMINAL", lines, [[desk + inward * 0.45, mid, facing], [desk + inward * 0.45, mid + 2.5, facing]])
+	# The line status panel: a lamp each for idle, busy and fault on every line.
+	var panel := desk + inward * 0.05
+	var panel_grey := Color(0.3, 0.31, 0.3)
+	_put(panel, mid, 1.55, 0.1, 0.75, 1.7, panel_grey)
+	_label(panel + inward * 0.051, mid, 2.2, facing, "LINE STATUS", 0.035, PLATE, panel_grey)
+	for i in TRANSMISSION_LINES.size():
+		var across := mid - 0.6 + i * 0.3
+		_lamp(panel + inward * 0.056, across, 2.0, facing, LAMP_GREEN)
+		_lamp(panel + inward * 0.056, across, 1.92, facing, LAMP_AMBER, false)
+		_lamp(panel + inward * 0.056, across, 1.84, facing, LAMP_RED, false)
+		_label(panel + inward * 0.051, across, 1.7, facing, "%s\n%s" % [TRANSMISSION_LINES[i][0], "MODEM" if i < 4 else "LEASED"], 0.022, PLATE, panel_grey)
+	# Racks of line equipment and modems, in rows across the room.
+	var near: float = room[0] + (3.2 if inward > 0 else 4.4)
+	var far: float = room[1] - (4.4 if inward > 0 else 3.2)
+	for row in _spread(near, far, 2.4):
+		for across in _spread(s + 1.2, across_end - 1.2, 0.62):
+			if not _floor_free(row - 0.5, row + 0.5, across - 0.3, across + 0.3):
+				continue
+			_put(row, across, 0.0, 1.0, 2.0, 0.6, RACK_GREY)
+			for side in [-1.0, 1.0]:
+				for k in 3:
+					_lamp(row + side * 0.506, across - 0.15 + k * 0.15, 1.75, _facing(side, 0.0), [LAMP_GREEN, LAMP_AMBER, LAMP_GREEN][k], _rng.randf() < 0.7, true)
+	# The cable entry: the outside lines come up through a duct in the floor.
+	var entry: float = room[1] - 2.0 if inward > 0 else room[0] + 2.0
+	for across in [mid, mid + 3.0, mid - 3.0]:
+		if not _floor_free(entry - 0.8, entry + 0.8, across - 1.5, across + 1.5):
+			continue
+		_put(entry, across, 0.0, 1.4, 0.12, 2.8, Color(0.5, 0.5, 0.48))
+		_put(entry, across, 0.12, 1.1, 0.005, 2.5, Color(0.03, 0.03, 0.03))
+		_put(entry, across, 0.12, 0.5, ceiling_height - 0.5, 0.8, Color(0.1, 0.1, 0.11))
+		var rack_end := desk + inward * 3.2
+		_put((entry + rack_end) * 0.5, across, ceiling_height - 0.4, absf(entry - rack_end), 0.06, 0.6, Color(0.62, 0.62, 0.6))
+		_label(entry - inward * 0.26, across, 1.6, _facing(-inward, 0.0), "INCOMING LINES", 0.05)
+		break
+	_fixture_grid(1.0)
+	_sound("hum", true, -22.0)
+
+
+# --- Index and catalogue room (section 11) ---------------------------------
+#
+# The index equipment room (drive cabinets in rows), and the reading room: shelves of printed
+# ledgers along both long walls, a reading table, and the index terminal at the far end.
+
+static func generate_index_room(seed_value: int, area_size: Vector2i, wanted: Array) -> AreaLayout:
+	var layout := _divided(seed_value, area_size, wanted, [0.45], 2.8)
+	layout.floor_colour = Color(0.38, 0.37, 0.36)
+	layout.floor_tile_size = 0.6
+	layout._furnish_index_room()
+	return layout
+
+
+func _furnish_index_room() -> void:
+	var equipment: Array = _rooms[0]
+	var reading: Array = _rooms[1]
+	var s := cell_size
+	var across_end := _across_end()
+	var mid := _middle_across()
+	for row in _spread(equipment[0] + 1.2, equipment[1] - 1.2, 2.2):
+		for across in _spread(s + 1.0, across_end - 1.0, 0.85):
+			if not _floor_free(row - 0.4, row + 0.4, across - 0.4, across + 0.4):
+				continue
+			_put(row, across, 0.0, 0.8, 1.6, 0.8, CABINET_GREY)
+			_lamp(row - 0.406, across - 0.2, 1.4, _facing(-1.0, 0.0), LAMP_GREEN)
+			_lamp(row - 0.406, across - 0.12, 1.4, _facing(-1.0, 0.0), LAMP_AMBER, true, true)
+	_label((equipment[0] + equipment[1]) * 0.5, s + 0.035, 2.1, _facing(0.0, 1.0), "INDEX SYSTEM", 0.08, PLATE, BOARD, true)
+	var spines := [Color(0.35, 0.1, 0.08), Color(0.1, 0.2, 0.35), Color(0.15, 0.3, 0.15), Color(0.4, 0.35, 0.2)]
+	for wall in [[s, 1.0], [across_end, -1.0]]:
+		for run in _wall_runs(reading, wall[0], wall[1], 0.35):
+			_shelving(run, wall[0], wall[1], 0.35, 2.1, 5, Vector3(0.06, 0.3, 0.25), 0.07, spines, Color(0.3, 0.25, 0.18))
+	var table: float = (reading[0] + reading[1]) * 0.5
+	if _floor_free(table - 1.6, table + 1.6, mid - 1.2, mid + 1.2):
+		var wood := Color(0.4, 0.3, 0.2)
+		_put(table, mid, 0.0, 2.4, 0.75, 1.0, wood)
+		for chair in [[-0.6, -1.0], [0.6, -1.0], [-0.6, 1.0], [0.6, 1.0]]:
+			_put(table + chair[0], mid + chair[1] * 0.75, 0.0, 0.45, 0.45, 0.45, wood.darkened(0.2))
+			_put(table + chair[0], mid + chair[1] * 0.95, 0.45, 0.45, 0.45, 0.05, wood.darkened(0.2))
+	var end := _clear_end(reading)
+	var wall_at: float = end[0]
+	var inward: float = end[1]
+	var facing := _facing(inward, 0.0)
+	_place_terminal("INDEX TERMINAL", ["INDEX ONLINE", "", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""],
+		[[wall_at + inward * 0.45, mid, facing], [wall_at + inward * 0.45, mid + 2.5, facing], [wall_at + inward * 0.45, mid - 2.5, facing]])
+	_label(wall_at + inward * 0.035, mid, 2.2, facing, "INDEX LEDGERS", 0.07, PLATE, BOARD, true)
+	_fixture_grid(0.9)
+	_sound("hum", true, -26.0)
+
+
+# --- Cable vault and distribution frames (section 12) ----------------------
+#
+# The cable vault, where trays from three walls converge over two cable pits; the frame room,
+# with rows of double-sided distribution frames of terminal blocks and jumper wires.
+
+static func generate_cable_vault(seed_value: int, area_size: Vector2i, wanted: Array) -> AreaLayout:
+	var layout := _divided(seed_value, area_size, wanted, [0.4], 2.8)
+	layout.floor_colour = Color(0.35, 0.35, 0.34)
+	layout.floor_tile_size = 1000.0
+	layout.wall_colour = Color(0.55, 0.55, 0.53)
+	layout.ceiling_colour = Color(0.5, 0.5, 0.48)
+	layout.ceiling_tile_size = 0.0
+	layout._furnish_cable_vault()
+	return layout
+
+
+func _furnish_cable_vault() -> void:
+	var vault: Array = _rooms[0]
+	var frame_room: Array = _rooms[1]
+	var s := cell_size
+	var across_end := _across_end()
+	var mid := _middle_across()
+	var middle: float = (vault[0] + vault[1]) * 0.5
+	var tray_height := ceiling_height - 0.45
+	var tray := Color(0.62, 0.62, 0.6)
+	var cable := Color(0.12, 0.12, 0.13)
+	for across in [mid - 1.6, mid + 1.6]:
+		if _floor_free(middle - 0.8, middle + 0.8, across - 0.8, across + 0.8):
+			_put(middle, across, 0.0, 1.4, 0.1, 1.4, Color(0.45, 0.45, 0.43))
+			_put(middle, across, 0.1, 1.2, 0.005, 1.2, Color(0.02, 0.02, 0.02))
+			_put(middle, across, 0.1, 0.5, tray_height - 0.1, 0.5, cable)
+	_put((vault[0] + middle) * 0.5, mid, tray_height, middle - vault[0], 0.06, 0.5, tray)
+	_put((vault[0] + middle) * 0.5, mid, tray_height + 0.06, middle - vault[0], 0.06, 0.4, cable)
+	_put(middle, mid, tray_height, 0.5, 0.06, across_end - s, tray)
+	_put(middle, mid, tray_height + 0.06, 0.4, 0.06, across_end - s - 0.2, cable)
+	var blocks := _group(0.1, 0.05, 0.04, Color(0.85, 0.84, 0.78))
+	var jumpers := [_group(1.0, 0.008, 0.008, Color(0.7, 0.15, 0.1)), _group(1.0, 0.008, 0.008, Color(0.9, 0.9, 0.88))]
+	var row := 0
+	for across in _spread(s + 1.0, across_end - 1.0, 1.8):
+		var first := -1.0
+		var along: float = frame_room[0] + 1.0
+		while along + 1.0 <= frame_room[1] - 1.0:
+			if _floor_free(along, along + 1.0, across - 0.2, across + 0.2):
+				first = along if first < 0.0 else first
+				_put(along + 0.5, across, 0.0, 1.0, 2.4, 0.3, Color(0.25, 0.26, 0.27))
+				for side in [-1.0, 1.0]:
+					for level in 8:
+						for k in 8:
+							_place(blocks, along + 0.0625 + k * 0.125, across + side * 0.17, 0.5 + level * 0.22)
+					for j in 3:
+						_place(jumpers[j % 2], along + 0.5, across + side * 0.195, 0.6 + _rng.randf() * 1.5)
+					for k in 4:
+						_lamp(along + 0.2 + k * 0.2, across + side * 0.156, 2.3, _facing(0.0, side), LAMP_GREEN, false)
+			along += 1.0
+		if first >= 0.0:
+			row += 1
+			_label(first - 0.01, across, 2.1, _facing(-1.0, 0.0), "FRAME %s" % char(64 + row), 0.05)
+	_fixture_grid(0.55)
+	_sound("hum", true, -18.0)
+
+
+# --- Tape and media vault (section 13) -------------------------------------
+#
+# The vault: rows of double-sided steel shelving holding the cartridges, numbered by volume; the
+# reading station at the far end: tape drives and the media terminal. A locked area.
+# ponytail: the vault door is the ordinary sliding door, locked; a heavy vault door is to follow.
+
+static func generate_media_vault(seed_value: int, area_size: Vector2i, wanted: Array) -> AreaLayout:
+	var layout := _divided(seed_value, area_size, wanted, [0.8], 3.0)
+	layout.floor_colour = Color(0.4, 0.41, 0.42)
+	layout.floor_tile_size = 0.6
+	layout.wall_colour = Color(0.62, 0.63, 0.63)
+	layout._furnish_media_vault()
+	return layout
+
+
+func _furnish_media_vault() -> void:
+	var vault: Array = _rooms[0]
+	var station: Array = _rooms[1]
+	var s := cell_size
+	var across_end := _across_end()
+	var mid := _middle_across()
+	var tapes := _group(TAPE_SIZE.x, TAPE_SIZE.y, TAPE_SIZE.z, Color(0.15, 0.15, 0.17))
+	var volume := 1
+	var row := 0
+	for across in _spread(s + 1.2, across_end - 1.2, 2.2):
+		var first := -1.0
+		var first_volume := volume
+		var along: float = vault[0] + 1.0
+		while along + 1.0 <= vault[1] - 1.0:
+			if _floor_free(along, along + 1.0, across - 0.35, across + 0.35):
+				first = along if first < 0.0 else first
+				_put(along + 0.5, across, 0.0, 1.0, 2.2, 0.6, Color(0.55, 0.57, 0.58))
+				for side in [-1.0, 1.0]:
+					for level in 5:
+						for k in 16:
+							_place(tapes, along + 0.03 + k * 0.0625, across + side * (0.3 - TAPE_SIZE.z * 0.5 + 0.005), 0.3 + level * 0.4 + TAPE_SIZE.y * 0.5)
+							volume += 1
+			along += 1.0
+		if first >= 0.0:
+			row += 1
+			_label(first - 0.01, across, 1.9, _facing(-1.0, 0.0), "ROW %d\nVOLUMES\n%06d-%06d" % [row, first_volume, volume - 1], 0.04)
+	var end := _clear_end(station)
+	var wall_at: float = end[0]
+	var inward: float = end[1]
+	var facing := _facing(inward, 0.0)
+	for across in [mid - 2.4, mid - 1.6, mid + 1.6]:
+		if _floor_free(wall_at + inward * 0.1, wall_at + inward * 0.9, across - 0.35, across + 0.35):
+			_put(wall_at + inward * 0.45, across, 0.0, 0.8, 1.6, 0.7, CABINET_GREY)
+			_put(wall_at + inward * 0.86, across, 1.1, 0.01, 0.04, 0.3, Color(0.03, 0.03, 0.03))
+			_lamp(wall_at + inward * 0.856, across + 0.25, 1.3, facing, LAMP_GREEN)
+	_place_terminal("MEDIA TERMINAL", ["TAPE DRIVES READY", "NO VOLUME MOUNTED", "", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""],
+		[[wall_at + inward * 0.45, mid, facing], [wall_at + inward * 0.45, mid + 3.0, facing]])
+	_fixture_grid(0.75)
+	_sound("fan", false, -28.0)
+
+
+# --- Battery and switchgear room (section 14) ------------------------------
+#
+# The battery room: rows of lead-acid cells on low racks joined by bus bars, an eyewash station by
+# the door, warning boards and extract grilles; the switchgear room: a cabinet per feeder.
+
+static func generate_battery_room(seed_value: int, plan: BuildingPlan, area: Dictionary, wanted: Array) -> AreaLayout:
+	var layout := _divided(seed_value, area["footprint"].size, wanted, [0.55], 3.0)
+	layout.floor_colour = Color(0.4, 0.4, 0.39)
+	layout.floor_tile_size = 1000.0
+	layout._furnish_battery_room(plan.fed_areas(area))
+	return layout
+
+
+func _furnish_battery_room(fed: Array) -> void:
+	var batteries: Array = _rooms[0]
+	var switchgear: Array = _rooms[1]
+	var s := cell_size
+	var across_end := _across_end()
+	var cell_bodies := _group(0.2, 0.36, 0.26, Color(0.06, 0.06, 0.06))
+	var positive := _group(0.04, 0.04, 0.04, Color(0.75, 0.1, 0.08))
+	var negative := _group(0.04, 0.04, 0.04, Color(0.22, 0.22, 0.22))
+	for across in _spread(s + 1.4, across_end - 1.4, 1.8):
+		var along: float = batteries[0] + 1.0
+		while along + 1.0 <= batteries[1] - 1.0:
+			if _floor_free(along, along + 1.0, across - 0.4, across + 0.4):
+				_put(along + 0.5, across, 0.0, 1.0, 0.3, 0.8, Color(0.3, 0.3, 0.3))
+				for k in 4:
+					for depth in [-0.17, 0.17]:
+						_place(cell_bodies, along + 0.125 + k * 0.25, across + depth, 0.48)
+						_place(positive, along + 0.075 + k * 0.25, across + depth, 0.68)
+						_place(negative, along + 0.175 + k * 0.25, across + depth, 0.68)
+				_put(along + 0.5, across, 0.7, 1.0, 0.04, 0.06, Color(0.72, 0.45, 0.2))
+			along += 1.0
+	var room_length: float = batteries[1] - batteries[0]
+	var warnings := ["DANGER\nBATTERY ACID", "DANGER\nHIGH VOLTAGE", "NO NAKED\nFLAMES"]
+	for i in warnings.size():
+		var along: float = batteries[0] + room_length * (i + 1) / 4.0
+		if not _clear.has(_cell_at(along, s + 0.5)):
+			_label(along, s + 0.035, 1.7, _facing(0.0, 1.0), warnings[i], 0.06, INK, AreaLayout.WARNING_YELLOW, true)
+	for wall in [[s, 1.0], [across_end, -1.0]]:
+		for along in _spread(batteries[0] + 0.5, batteries[1] - 0.5, 3.0):
+			_put(along, wall[0] + wall[1] * 0.03, 2.5, 0.6, 0.3, 0.06, Color(0.25, 0.25, 0.25))
+	if not exits.is_empty():
+		var beside := _beside_doorway(exits[0], 1.2)
+		if not beside.is_empty():
+			var point: Vector3 = beside[0]
+			var inward: Vector3 = beside[1]
+			solids.append({"centre": point + inward * 0.1, "size": Vector3(0.4, 0.5, 0.2), "yaw": _yaw(inward), "colour": Color(0.1, 0.55, 0.25)})
+			signs.append({"text": "EYEWASH", "position": point + inward * 0.035 + Vector3.UP * 0.45, "yaw": _yaw(inward), "glyph_height": 0.06,
+				"ink": Color(0.95, 0.95, 0.95), "background": Color(0.1, 0.55, 0.25), "board": true})
+	# A cabinet per feeder down the switchgear room; where there are more feeders than cabinets, a
+	# cabinet feeds several.
+	var slots := []
+	for wall in [[s, 1.0], [across_end, -1.0]]:
+		for along in _spread(switchgear[0] + 0.3, switchgear[1] - 0.3, 0.9):
+			if _floor_free(along - 0.4, along + 0.4, wall[0] + wall[1] * 0.1, wall[0] + wall[1] * 1.1):
+				slots.append([along, wall[0], wall[1]])
+	var per_cabinet := maxi(ceili(fed.size() / float(maxi(slots.size(), 1))), 1)
+	for i in mini(slots.size(), ceili(fed.size() / float(per_cabinet))):
+		var slot: Array = slots[i]
+		var facing := _facing(0.0, slot[2])
+		_put(slot[0], slot[1] + slot[2] * 0.3, 0.0, 0.8, 2.0, 0.6, CABINET_GREY)
+		var label := ["FEEDER %02d" % (i + 1)]
+		for area: Dictionary in fed.slice(i * per_cabinet, (i + 1) * per_cabinet):
+			label.append("%s L%d" % [area["designation"], area["level"]])
+		_label(slot[0], slot[1] + slot[2] * 0.602, 1.55, facing, "\n".join(label), 0.035)
+		_lamp(slot[0] + 0.25, slot[1] + slot[2] * 0.606, 1.85, facing, LAMP_GREEN)
+	_fixture_grid(1.0)
+	_sound("hum", false, -16.0)
+
+
+# --- Media handling room (section 15) --------------------------------------
+#
+# The anteroom (bench, shoe-cover dispenser) and the clean room: benches with duplicating units
+# along one long wall, racks of spare portable drives and shelves of blank tapes along the other,
+# and the duplication station at the far end. White, bright and seamless.
+# ponytail: the anteroom is the first room, not a passage between two doors; the plan places
+# the doorways anywhere on the area's walls.
+
+static func generate_media_handling(seed_value: int, area_size: Vector2i, wanted: Array) -> AreaLayout:
+	var layout := _divided(seed_value, area_size, wanted, [0.15], 2.7)
+	layout.floor_colour = Color(0.82, 0.82, 0.8)
+	layout.floor_tile_size = 1000.0
+	layout.wall_colour = Color(0.88, 0.88, 0.86)
+	layout.ceiling_colour = Color(0.92, 0.92, 0.9)
+	layout._furnish_media_handling()
+	return layout
+
+
+func _furnish_media_handling() -> void:
+	var ante: Array = _rooms[0]
+	var clean: Array = _rooms[1]
+	var s := cell_size
+	var across_end := _across_end()
+	var mid := _middle_across()
+	var metal := Color(0.7, 0.71, 0.72)
+	for across in _spread(s + 1.0, across_end - 1.0, 2.5):
+		if _floor_free(ante[0] + 0.6, ante[0] + 1.2, across - 0.9, across + 0.9):
+			_put(ante[0] + 0.9, across, 0.0, 0.4, 0.45, 1.6, metal)
+			break
+	var ante_middle: float = (ante[0] + ante[1]) * 0.5
+	if not _clear.has(_cell_at(ante_middle, s + 0.5)):
+		_put(ante_middle, s + 0.08, 1.0, 0.4, 0.5, 0.16, Color(0.95, 0.95, 0.95))
+		_label(ante_middle, s + 0.035, 1.65, _facing(0.0, 1.0), "SHOE COVERS", 0.05)
+	for run in _wall_runs(clean, s, 1.0, 0.8):
+		_put((run[0] + run[1]) * 0.5, s + 0.4, 0.0, run[1] - run[0], 0.9, 0.8, metal)
+		for along in _spread(run[0], run[1], 1.5):
+			_put(along, s + 0.3, 0.9, 0.5, 0.25, 0.4, Color(0.85, 0.85, 0.83))
+			_put(along, s + 0.505, 1.0, 0.25, 0.015, 0.01, Color(0.05, 0.05, 0.05))
+			_lamp(along + 0.18, s + 0.506, 1.08, _facing(0.0, 1.0), LAMP_GREEN)
+	var runs := _wall_runs(clean, across_end, -1.0, 0.4)
+	for i in runs.size():
+		if i % 2 == 0:
+			_shelving(runs[i], across_end, -1.0, 0.4, 1.9, 5, Vector3(0.15, 0.05, 0.2), 0.17, [Color(0.3, 0.32, 0.35), Color(0.25, 0.27, 0.3)], metal)
+		else:
+			_shelving(runs[i], across_end, -1.0, 0.4, 1.9, 5, TAPE_SIZE, 0.035, [Color(0.85, 0.85, 0.82)], metal)
+	var end := _clear_end(clean)
+	var wall_at: float = end[0]
+	var inward: float = end[1]
+	var facing := _facing(inward, 0.0)
+	_place_terminal("DUPLICATION STATION", ["DRIVE BAY EMPTY", "TAPE DRIVE EMPTY", "", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""],
+		[[wall_at + inward * 0.45, mid, facing], [wall_at + inward * 0.45, mid + 2.5, facing], [wall_at + inward * 0.45, mid - 2.5, facing]])
+	_fixture_grid(1.3)
+	_sound("fan", true, -26.0)
+
+
+# --- Maintenance workshop and spares store (section 16) --------------------
+#
+# The workshop: heavy benches with vices along the long walls, tool boards above them with the
+# painted outline of each tool (a few tools out); the spares store behind a wire-mesh partition
+# with a counter and a gate: shelving of labelled parts bins. No terminal.
+
+static func generate_maintenance_workshop(seed_value: int, area_size: Vector2i, wanted: Array) -> AreaLayout:
+	var layout := _divided(seed_value, area_size, wanted, [], 3.2)
+	layout.floor_colour = Color(0.45, 0.45, 0.43)
+	layout.floor_tile_size = 1000.0
+	layout._furnish_workshop()
+	return layout
+
+
+func _furnish_workshop() -> void:
+	var room: Array = _rooms[0]
+	var s := cell_size
+	var across_end := _across_end()
+	var mid := _middle_across()
+	var length: float = room[1] - room[0]
+	# The partition, where its line crosses no doorway.
+	var partition: float = room[0] + length * 0.65
+	for fraction in [0.65, 0.6, 0.7, 0.55, 0.75, 0.5]:
+		var at: float = room[0] + length * fraction
+		var crossed := false
+		var across := s
+		while across <= across_end:
+			crossed = crossed or _clear.has(_cell_at(at, across))
+			across += 0.5
+		if not crossed:
+			partition = at
+			break
+	var counter := [mid - 1.0, mid + 1.0]
+	var gate := [mid + 1.2, mid + 2.2]
+	var mesh := Color(0.35, 0.36, 0.36, 0.3)
+	for piece in [[s, counter[0], 0.0], [counter[1], gate[0], 0.0], [gate[1], across_end, 0.0], [counter[0], counter[1], 2.0], [gate[0], gate[1], 2.1]]:
+		if piece[1] - piece[0] < 0.05:
+			continue
+		var height: float = ceiling_height - piece[2]
+		_put(partition, (piece[0] + piece[1]) * 0.5, piece[2], 0.03, height, piece[1] - piece[0], mesh)
+		var bars := _group(0.02, height, 0.015, Color(0.3, 0.31, 0.31))
+		for across in _spread(piece[0], piece[1], 0.1):
+			_place(bars, partition, across, piece[2] + height * 0.5)
+	_put(partition, mid, 0.0, 0.7, 1.0, 2.0, Color(0.4, 0.35, 0.28))
+	_label(partition - 0.36, mid, 2.3, _facing(-1.0, 0.0), "SPARES STORE", 0.07, PLATE, BOARD, true)
+	# Benches with vices, and tool boards above them.
+	var workshop := [room[0], partition - 0.6]
+	var outlines := _group(0.05, 0.32, 0.004, Color(0.12, 0.12, 0.12))
+	var tools := _group(0.035, 0.3, 0.025, Color(0.45, 0.2, 0.1))
+	for wall in [[s, 1.0], [across_end, -1.0]]:
+		for run in _wall_runs(workshop, wall[0], wall[1], 0.9):
+			for along in _spread(run[0], run[1], 2.2):
+				_put(along, wall[0] + wall[1] * 0.45, 0.0, 1.9, 0.85, 0.9, Color(0.38, 0.32, 0.24))
+				_put(along + 0.7, wall[0] + wall[1] * 0.82, 0.85, 0.2, 0.15, 0.25, Color(0.2, 0.25, 0.3))
+				_put(along, wall[0] + wall[1] * 0.015, 1.2, 1.8, 1.0, 0.03, Color(0.78, 0.76, 0.68))
+				for k in 7:
+					_place(outlines, along - 0.75 + k * 0.25, wall[0] + wall[1] * 0.032, 1.75)
+					if _rng.randf() < 0.8:
+						_place(tools, along - 0.75 + k * 0.25, wall[0] + wall[1] * 0.045, 1.75)
+	_put((room[0] + partition) * 0.5, mid, 0.0, partition - room[0] - 1.0, 0.004, 1.4, Color(0.55, 0.55, 0.52))
+	# Shelving of parts bins in rows across the store.
+	var bins := [_group(0.4, 0.15, 0.28, Color(0.15, 0.3, 0.6)), _group(0.4, 0.15, 0.28, Color(0.85, 0.7, 0.1))]
+	var tags := _group(0.004, 0.04, 0.12, Color(0.95, 0.95, 0.92))
+	for row in _spread(partition + 1.3, room[1] - 0.8, 1.9):
+		var along_from := -1.0
+		for across in _spread(s + 0.6, across_end - 0.6, 1.0):
+			if not _floor_free(row - 0.3, row + 0.3, across - 0.5, across + 0.5):
+				continue
+			_put(row, across, 0.0, 0.5, 2.0, 1.0, Color(0.5, 0.52, 0.52))
+			for side in [-1.0, 1.0]:
+				for level in 4:
+					for k in 3:
+						var bin_across: float = across - 0.33 + k * 0.33
+						var height := 0.3 + level * 0.45
+						_place(bins[_rng.randi_range(0, 1)], row + side * 0.06, bin_across, height)
+						_place(tags, row + side * 0.262, bin_across, height)
+	# Fluorescent over the benches; the store dimmer.
+	for along in _spread(room[0], room[1], 5.0):
+		for across in _spread(s, across_end, 5.0):
+			fixtures.append({"position": _at(along, across), "energy": 1.1 if along < partition else 0.55})
+
+
+# --- Staff facilities (section 17) -----------------------------------------
+#
+# The canteen (tables with their chairs pushed in, the serving counter shuttered), the locker
+# room (rows of closed lockers, benches between) and the washroom (basins and mirrors along one
+# wall, cubicles along the other). Warm light, a few tubes dead; nearly silent.
+
+static func generate_staff_facilities(seed_value: int, area_size: Vector2i, wanted: Array) -> AreaLayout:
+	var layout := _divided(seed_value, area_size, wanted, [0.5, 0.78], 2.7)
+	layout.floor_colour = Color(0.5, 0.46, 0.4)
+	layout.floor_tile_size = 0.3
+	layout.wall_colour = Color(0.8, 0.75, 0.66)
+	layout._furnish_staff_facilities()
+	return layout
+
+
+func _furnish_staff_facilities() -> void:
+	var canteen: Array = _rooms[0]
+	var lockers: Array = _rooms[1]
+	var washroom: Array = _rooms[2]
+	var s := cell_size
+	var across_end := _across_end()
+	var mid := _middle_across()
+	if _floor_free(canteen[0] + 0.1, canteen[0] + 1.0, mid - 2.6, mid + 2.6):
+		_put(canteen[0] + 0.4, mid, 0.0, 0.7, 1.0, 5.0, Color(0.6, 0.6, 0.6))
+		_put(canteen[0] + 0.05, mid, 1.0, 0.06, 1.2, 5.0, Color(0.45, 0.46, 0.46))
+		var slats := _group(0.012, 0.012, 5.0, Color(0.3, 0.31, 0.31))
+		for k in 11:
+			_place(slats, canteen[0] + 0.085, mid, 1.05 + k * 0.105)
+		_label(canteen[0] + 0.09, mid, 2.38, _facing(1.0, 0.0), "CANTEEN", 0.07, INK, Color(0.85, 0.8, 0.7), true)
+	var table_top := Color(0.7, 0.66, 0.58)
+	var seats := _group(0.42, 0.04, 0.42, Color(0.35, 0.3, 0.25))
+	var backs := _group(0.04, 0.4, 0.42, Color(0.35, 0.3, 0.25))
+	for along in _spread(canteen[0] + 2.0, canteen[1] - 0.8, 2.6):
+		for across in _spread(s + 0.8, across_end - 0.8, 2.3):
+			if not _floor_free(along - 1.0, along + 1.0, across - 1.0, across + 1.0):
+				continue
+			_put(along, across, 0.0, 0.8, 0.75, 1.6, table_top)
+			for side in [-1.0, 1.0]:
+				for offset in [-0.4, 0.4]:
+					_place(seats, along + side * 0.35, across + offset, 0.45)
+					_place(backs, along + side * 0.58, across + offset, 0.67)
+	var locker_doors := _group(0.01, 1.7, 0.004, Color(0.25, 0.27, 0.28))
+	for across in _spread(s + 0.9, across_end - 0.9, 2.6):
+		var along: float = lockers[0] + 0.8
+		while along + 1.2 <= lockers[1] - 0.8:
+			if _floor_free(along, along + 1.2, across - 0.5, across + 0.5):
+				_put(along + 0.6, across, 0.0, 1.2, 1.8, 1.0, Color(0.5, 0.56, 0.58))
+				for k in 4:
+					for side in [-1.0, 1.0]:
+						_place(locker_doors, along + k * 0.4, across + side * 0.502, 0.95)
+				if _floor_free(along, along + 1.2, across + 1.1, across + 1.5):
+					_put(along + 0.6, across + 1.3, 0.0, 1.2, 0.45, 0.35, Color(0.55, 0.42, 0.28))
+			along += 1.2
+	var porcelain := Color(0.92, 0.92, 0.9)
+	for run in _wall_runs(washroom, s, 1.0, 0.5):
+		_put((run[0] + run[1]) * 0.5, s + 0.01, 1.2, run[1] - run[0], 0.7, 0.02, Color(0.72, 0.8, 0.84))
+		for along in _spread(run[0], run[1], 0.8):
+			_put(along, s + 0.15, 0.0, 0.2, 0.8, 0.2, porcelain)
+			_put(along, s + 0.25, 0.8, 0.5, 0.15, 0.45, porcelain)
+	for run in _wall_runs(washroom, across_end, -1.0, 1.5):
+		var stalls := _spread(run[0], run[1], 1.0)
+		for along: float in stalls:
+			_put(along - 0.5, across_end - 0.75, 0.15, 0.04, 1.8, 1.5, Color(0.6, 0.62, 0.6))
+			_put(along, across_end - 1.48, 0.15, 0.92, 1.8, 0.04, Color(0.55, 0.57, 0.55))
+		if not stalls.is_empty():
+			_put(stalls.back() + 0.5, across_end - 0.75, 0.15, 0.04, 1.8, 1.5, Color(0.6, 0.62, 0.6))
+	_fixture_grid(0.9, Color(1.0, 0.86, 0.68), 0.2)

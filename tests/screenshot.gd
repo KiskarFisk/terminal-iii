@@ -12,7 +12,8 @@ extends Node
 ## switches the hand lamp on. --plant stands on the plant room's walkway, looking along the
 ## generating sets; --power-terminal locks the view to the power terminal. --suppression stands at
 ## the end of a row of cylinders in the first fire suppression plant. --climate stands at the end
-## of the first air handling unit in the climate plant.
+## of the first air handling unit in the climate plant. --kind=NAME stands just inside the first
+## doorway of the first area of that kind, looking in (turned by --yaw).
 
 const SETTLE_FRAMES := 90
 
@@ -28,6 +29,18 @@ func _ready() -> void:
 	var main: Node3D = load("res://source/main.tscn").instantiate()
 	add_child(main)
 	main.player.rotation.y = deg_to_rad(yaw)
+	for argument in OS.get_cmdline_user_args():
+		if not argument.begins_with("--kind="):
+			continue
+		var kind := argument.trim_prefix("--kind=")
+		var area: Dictionary = main.plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == kind)[0]
+		var layout := AreaLayout.for_area(main.plan, area, area["level"])
+		var exit: Dictionary = layout.exits[0]
+		var inward := -Vector3(exit["side"].x, 0.0, exit["side"].y)
+		main.player.global_position = main.building.area_origin(area, area["level"]) + exit["position"] + inward * 1.2
+		main.player.rotation.y = atan2(-inward.x, -inward.z) + deg_to_rad(yaw)
+		main.player.camera.rotation.x = -0.05
+		main.building.update_now()
 	if OS.get_cmdline_user_args().has("--noclip"):
 		# Open the development console, enter NOCLIP, and rise above the ceiling looking down.
 		var key := InputEventKey.new()

@@ -17,7 +17,23 @@ var lamp_materials: Array[StandardMaterial3D] = []
 var terminals: Array[Terminal] = []
 ## Sounds of powered machinery, which fall silent without power.
 var sounds: Array[AudioStreamPlayer3D] = []
+## Lamp materials (also in lamp_materials) that flicker at random while the area has power, as
+## the status lamps of working equipment do.
+var blinking: Array[StandardMaterial3D] = []
 var breaker_handle: Node3D
+
+var _blink_wait := 0.0
+
+
+func _process(delta: float) -> void:
+	if blinking.is_empty() or not powered:
+		return
+	_blink_wait -= delta
+	if _blink_wait > 0.0:
+		return
+	_blink_wait = randf_range(0.1, 0.4)
+	var material := blinking[randi() % blinking.size()]
+	material.emission_energy_multiplier = 0.0 if material.emission_energy_multiplier > 0.0 else material.get_meta("energy")
 
 
 func toggle_power() -> void:

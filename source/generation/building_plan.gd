@@ -708,18 +708,34 @@ const UNPROTECTED_KINDS := ["stair_core", "service_tunnel", "fire_suppression"]
 ## and the plants themselves, those nearer to this plant than to any other, a storey counting as
 ## four cells (docs/area_design.md section 8).
 func protected_zones(plant: Dictionary) -> Array[Dictionary]:
-	var plants := areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "fire_suppression")
+	return _nearest_served(plant, UNPROTECTED_KINDS)
+
+
+## Kinds no battery and switchgear room feeds: the plant room is on the station supply.
+const UNFED_KINDS := ["plant_room", "battery_room"]
+
+
+## The areas a battery and switchgear room feeds: of every area but the plant room and the battery
+## rooms, those nearer to this room than to any other (docs/area_design.md section 14).
+func fed_areas(room: Dictionary) -> Array[Dictionary]:
+	return _nearest_served(room, UNFED_KINDS)
+
+
+## Until districts are defined: the areas, not of the excluded kinds, nearer to the given area than
+## to any other area of its kind, a storey counting as four cells.
+func _nearest_served(server: Dictionary, excluded: Array) -> Array[Dictionary]:
+	var servers := areas.filter(func(a: Dictionary) -> bool: return a["kind"] == server["kind"])
 	var separation := func(a: Dictionary, b: Dictionary) -> float:
 		return Vector2(a["footprint"].get_center()).distance_to(Vector2(b["footprint"].get_center())) + absi(a["level"] - b["level"]) * 4.0
 	var result: Array[Dictionary] = []
 	for area in areas:
-		if UNPROTECTED_KINDS.has(area["kind"]):
+		if excluded.has(area["kind"]):
 			continue
-		var nearest: Dictionary = plants[0]
-		for candidate: Dictionary in plants:
+		var nearest: Dictionary = servers[0]
+		for candidate: Dictionary in servers:
 			if separation.call(area, candidate) < separation.call(area, nearest):
 				nearest = candidate
-		if nearest["id"] == plant["id"]:
+		if nearest["id"] == server["id"]:
 			result.append(area)
 	return result
 

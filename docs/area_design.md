@@ -439,6 +439,8 @@ Each room terminates several outgoing lines of different classes and realistic r
 | Cable entry | The outside lines come up through a duct in the floor: the only physical sign of a world beyond the building |
 | Operator desk | The transmission terminal, with the line status panel above it |
 
+As built: one room, 3 m high. The operator desk with the transmission terminal stands at the end with no doorway before it, under the line status panel (a lamp each for idle, busy and fault on four modem lines and one leased line, all idle). Rows of racks carry blinking status lamps. At the far end the cable entry is a floor duct with the cables rising to a tray, marked INCOMING LINES. Until transmissions exist, the terminal starts up listing the lines, all idle.
+
 ## 11. Index and catalogue room
 
 ### 11.1 Purpose
@@ -457,6 +459,8 @@ Beside the index system is a reading room of printed **index ledgers**: bound vo
 |---|---|
 | Index equipment room | The drive cabinets holding the index |
 | Reading room | Shelves of ledgers, a reading table, and the **index terminal**, which queries the index directly, in more detail than the base terminal |
+
+As built: two rooms. The equipment room holds rows of drive cabinets with status lamps. The reading room has shelving of ledgers along both long walls, a reading table with chairs, and the index terminal at its far end under an INDEX LEDGERS board. Until the index exists, the terminal starts up reporting INDEX ONLINE.
 
 ## 12. Cable vaults and distribution frames
 
@@ -481,6 +485,8 @@ Before a physical-line transfer can run between two terminals, their lines must 
 
 Dim, cool and cramped: the densest cabling in the building, with a faint electrical hum.
 
+As built: two rooms, dim, under a plain soffit. In the cable vault, trays from three walls converge overhead and their cables drop into two cable pits. The frame room holds rows of double-sided frames (FRAME A, B, ...), each face dense with terminal blocks and a few jumper wires, with line lamps along the top, all unlit until patching exists.
+
 ## 13. Tape and media vaults
 
 ### 13.1 Purpose
@@ -503,6 +509,8 @@ Tapes are physical objects. Each cartridge stands on a shelf labelled with its v
 ### 13.4 Character
 
 Cold and still: the hum of the air handling, even dim light, and every cartridge alike.
+
+As built: the vault holds rows of double-sided steel shelving, each row labelled at its end with its number and the range of volumes it holds (tens of thousands of cartridges in all). The reading station at the far end holds three tape drives and the media terminal, which starts up reporting the drives ready and no volume mounted. The vault door is for now the ordinary sliding door, locked; a heavy vault door is to follow.
 
 ## 14. Battery and switchgear rooms
 
@@ -529,6 +537,8 @@ There is one battery and switchgear room in each district.
 | Ventilation | Extract grilles high on the walls, as battery rooms need to vent hydrogen |
 | Sound | The hum of the switchgear |
 
+As built: the battery room holds rows of cells on low racks, with red and black terminals and a copper bus bar along each rack; warning boards (battery acid, high voltage, no naked flames), extract grilles high on both long walls, and an eyewash station beside the first doorway. The switchgear room holds a cabinet per feeder, labelled with the area it feeds, with a lit lamp. Until districts are defined, each battery room feeds the areas nearer to it than to any other (every area but the plant room and the battery rooms); where there are more feeders than cabinets, a cabinet feeds several.
+
 ## 15. Media handling rooms
 
 ### 15.1 Purpose
@@ -552,6 +562,8 @@ There is at least one media handling room in every building.
 | Light | Bright, even and white |
 | Sound | The steady flow of filtered air |
 
+As built: the anteroom is the first room (a bench, a shoe-cover dispenser), not yet a passage between two doors, since the plan places doorways anywhere on an area's walls. The clean room has benches of duplicating units along one long wall, racks of spare portable drives and shelves of blank tapes along the other, and the duplication station at the far end.
+
 ## 16. Maintenance workshops and spares stores
 
 ### 16.1 Purpose
@@ -573,6 +585,8 @@ Workshops fill additional slots (§1.3).
 |---|---|
 | Floor | Painted concrete, worn along the walkways |
 | Light | Fluorescent over the benches; the store dimmer |
+
+As built: one room divided by a see-through wire-mesh partition with a counter and a gate, placed where its line crosses no doorway. The workshop has heavy benches with vices along both long walls and tool boards above them, each tool's outline painted and a few tools out; a worn walkway runs down the middle. The store holds rows of shelving of blue and yellow parts bins with white labels, more dimly lit.
 
 ## 17. Staff facilities
 
@@ -597,6 +611,8 @@ Staff facilities fill additional slots (§1.3).
 | Light | Warmer than elsewhere; a few tubes dead |
 | Surfaces | Vinyl floor, painted walls in a softer colour than the offices |
 | Sound | Nearly silent |
+
+As built: three rooms. The canteen has tables with their chairs pushed in and a serving counter under a closed shutter; the locker room, rows of closed lockers with benches beside them; the washroom, basins and mirrors along one wall and closed cubicles along the other. Warm light, about one tube in five dead; no sound.
 
 ## 18. Open questions
 

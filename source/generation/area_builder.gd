@@ -36,6 +36,8 @@ static func build(layout: AreaLayout) -> Area:
 	_add_props(area, layout)
 	_add_storage_terminals(area, layout)
 	_add_cylinders(area, layout)
+	_add_instanced(area, layout)
+	_add_indicators(area, layout)
 	_add_stairs(area, layout)
 	if layout.fog_density > 0.0:
 		_add_fog(area, layout)
@@ -197,6 +199,9 @@ static func _box(size: Vector3, colour: Color, emission := 0.0) -> MeshInstance3
 	box.size = size
 	var material := StandardMaterial3D.new()
 	material.albedo_color = colour
+	if colour.a < 1.0:
+		# See-through, as a wire-mesh panel.
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	if emission > 0.0:
 		material.emission_enabled = true
 		material.emission = colour
@@ -230,14 +235,21 @@ static func _add_fixtures(area: Area, layout: AreaLayout) -> void:
 		if fixture.get("high_bay", false):
 			_add_high_bay(area, layout, centre + Vector3.UP * h, energy)
 			continue
-		var strip := _powered_box(area, Vector3(1.2, 0.05, 0.15), FIXTURE_COLOUR, 3.4 * energy)
+		var colour: Color = fixture.get("colour", FIXTURE_COLOUR)
+		if fixture.get("dead", false):
+			# A dead tube: the fitting is there, dark.
+			var dark := _box(Vector3(1.2, 0.05, 0.15), colour.darkened(0.6))
+			dark.position = centre + Vector3(0.0, h - 0.025, 0.0)
+			area.add_child(dark)
+			continue
+		var strip := _powered_box(area, Vector3(1.2, 0.05, 0.15), colour, 3.4 * energy)
 		strip.position = centre + Vector3(0.0, h - 0.025, 0.0)
 		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		area.add_child(strip)
 
 		var light := OmniLight3D.new()
 		light.position = centre + Vector3(0.0, h - 0.15, 0.0)
-		light.light_color = FIXTURE_COLOUR
+		light.light_color = colour
 		light.light_energy = energy
 		light.omni_range = 6.5
 		light.shadow_enabled = true
@@ -392,10 +404,10 @@ static func _add_props(area: Area, layout: AreaLayout) -> void:
 				var handle := _box(Vector3(0.06, 0.25, 0.06), Color(0.1, 0.1, 0.1))
 				handle.position = Vector3(0.26, 1.1, 0.33)
 				node.add_child(handle)
-			"power_terminal", "environmental_terminal":
+			"terminal":
 				var terminal := Terminal.new()
-				terminal.name = prop["kind"].to_pascal_case()
-				terminal.designation = prop["kind"].replace("_", " ").to_upper()
+				terminal.name = prop["designation"].capitalize().replace(" ", "")
+				terminal.designation = prop["designation"]
 				terminal.startup_lines = prop["lines"]
 				node.add_child(terminal)
 				area.terminals.append(terminal)
@@ -407,8 +419,11 @@ static func _add_props(area: Area, layout: AreaLayout) -> void:
 				_add_selector_valve(node, prop)
 			"zone_panel":
 				_add_zone_panel(area, node, prop)
-			"hiss":
-				_add_sound(node, _hiss_stream(), 3.0, 18.0, -22.0)
+			"sound":
+				var streams := {"hiss": _hiss_stream, "fan": _fan_stream, "hum": _hum_stream}
+				var player := _add_sound(node, streams[prop["stream"]].call(), 4.0, 30.0, prop["volume"])
+				if prop["powered"]:
+					area.sounds.append(player)
 
 
 ## A generating set on its plinth, built from boxes and cylinders: engine, radiator at the back,
@@ -573,9 +588,74 @@ static func _add_chiller(node: Node3D, prop: Dictionary) -> void:
 	node.add_child(feed)
 
 
+## The layout's instanced items: one mesh per group, without collision (the solids around them
+## carry it).
+static func _add_instanced(area: Area, layout: AreaLayout) -> void:
+	for group in layout.instanced:
+		var positions: Array = group["positions"]
+		if positions.is_empty():
+			continue
+		var box := BoxMesh.new()
+		box.size = group["size"]
+		var material := StandardMaterial3D.new()
+		material.albedo_color = group["colour"]
+		box.material = material
+		var multimesh := MultiMesh.new()
+		multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		multimesh.mesh = box
+		multimesh.instance_count = positions.size()
+		var basis := Basis(Vector3.UP, group["yaw"])
+		for i in positions.size():
+			multimesh.set_instance_transform(i, Transform3D(basis, positions[i]))
+		var instance := MultiMeshInstance3D.new()
+		instance.multimesh = multimesh
+		area.add_child(instance)
+
+
+## Indicator lamps, instanced by colour and state. Lit ones are on the area's circuit; blinking
+## ones share a few materials per colour, which the area flickers at random.
+static func _add_indicators(area: Area, layout: AreaLayout) -> void:
+	var groups := {}
+	var phase := RandomNumberGenerator.new()
+	phase.seed = layout.seed_value
+	for lamp in layout.indicators:
+		var key := [lamp["colour"], lamp["lit"], phase.randi_range(0, 3) if lamp["blink"] and lamp["lit"] else -1]
+		groups.get_or_add(key, []).append(lamp)
+	for key: Array in groups:
+		var colour: Color = key[0]
+		var material := StandardMaterial3D.new()
+		material.albedo_color = colour if key[1] else colour.darkened(0.8)
+		if key[1]:
+			material.emission_enabled = true
+			material.emission = colour
+			material.emission_energy_multiplier = 3.0
+			material.set_meta("energy", 3.0)
+			area.lamp_materials.append(material)
+			if key[2] >= 0:
+				area.blinking.append(material)
+		var box := BoxMesh.new()
+		box.size = Vector3(0.03, 0.03, 0.012)
+		box.material = material
+		var instance := _instanced(box, groups[key], Transform3D())
+		instance.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		area.add_child(instance)
+
+
 static var _drone: AudioStreamWAV = null
 static var _hiss: AudioStreamWAV = null
 static var _fan: AudioStreamWAV = null
+static var _hum: AudioStreamWAV = null
+
+
+## The hum of electrical equipment: 100 Hz, with 50 Hz and 150 Hz beneath it.
+static func _hum_stream() -> AudioStreamWAV:
+	if _hum == null:
+		var noise := RandomNumberGenerator.new()
+		noise.seed = 4
+		_hum = _synthesise(func(t: float) -> float:
+			return 0.5 * sin(TAU * 100.0 * t) + 0.25 * sin(TAU * 50.0 * t) + 0.15 * sin(TAU * 150.0 * t) + 0.05 * noise.randf_range(-1.0, 1.0))
+	return _hum
 
 
 ## The drone of fans: a broad roar of moving air with a faint blade-passing tone.
