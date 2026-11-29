@@ -99,8 +99,10 @@ static func _box(size: Vector3, colour: Color, position: Vector3) -> MeshInstanc
 	return instance
 
 
-func _build_model() -> void:
-	add_child(_box(Vector3(1.2, 0.75, 0.7), Color(0.35, 0.34, 0.31), Vector3(0.0, 0.375, 0.0)))
+## Desk, monitor and keyboard, with collision, added to the given node (screen facing +Z).
+## Shared by working terminals and the dead consoles of the control room. Returns the body.
+static func add_casing(parent: Node3D) -> StaticBody3D:
+	parent.add_child(_box(Vector3(1.2, 0.75, 0.7), Color(0.35, 0.34, 0.31), Vector3(0.0, 0.375, 0.0)))
 	# The monitor and keyboard sit on a render layer the screen's own glow does not light;
 	# a light source that close would flood its own casing.
 	for part in [
@@ -108,10 +110,33 @@ func _build_model() -> void:
 		_box(Vector3(0.5, 0.03, 0.18), Color(0.5, 0.49, 0.45), Vector3(0.0, 0.765, 0.22)),
 	]:
 		part.layers = CASING_LAYER
-		add_child(part)
+		parent.add_child(part)
+	var body := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box_shape := BoxShape3D.new()
+	box_shape.size = Vector3(1.2, 1.17, 0.7)
+	shape.shape = box_shape
+	shape.position = Vector3(0.0, 0.585, 0.0)
+	body.add_child(shape)
+	parent.add_child(body)
+	return body
 
+
+## A screen-sized quad on the casing.
+static func screen_quad(material: Material) -> MeshInstance3D:
 	var screen_mesh := QuadMesh.new()
 	screen_mesh.size = Vector2(SCREEN_SIZE, SCREEN_SIZE)
+	screen_mesh.material = material
+	var screen := MeshInstance3D.new()
+	screen.mesh = screen_mesh
+	screen.position = SCREEN_CENTRE
+	screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return screen
+
+
+func _build_model() -> void:
+	add_casing(self).set_meta("terminal", self)
+
 	var screen_material := _screen_material
 	screen_material.albedo_color = Color.BLACK
 	screen_material.roughness = 0.35
@@ -120,11 +145,7 @@ func _build_model() -> void:
 	screen_material.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 	screen_material.emission_texture = _screen_viewport.get_texture()
 	screen_material.emission_energy_multiplier = SCREEN_EMISSION
-	screen_mesh.material = screen_material
-	var screen := MeshInstance3D.new()
-	screen.mesh = screen_mesh
-	screen.position = SCREEN_CENTRE
-	screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var screen := screen_quad(screen_material)
 	# Out of global illumination, as with the area's fixtures: the glow light carries it.
 	screen.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	add_child(screen)
@@ -138,16 +159,6 @@ func _build_model() -> void:
 	glow.light_specular = 0.0
 	glow.light_cull_mask = ~CASING_LAYER
 	add_child(glow)
-
-	var body := StaticBody3D.new()
-	body.set_meta("terminal", self)
-	var shape := CollisionShape3D.new()
-	var box_shape := BoxShape3D.new()
-	box_shape.size = Vector3(1.2, 1.17, 0.7)
-	shape.shape = box_shape
-	shape.position = Vector3(0.0, 0.585, 0.0)
-	body.add_child(shape)
-	add_child(body)
 
 
 func _phosphor_colour() -> Color:

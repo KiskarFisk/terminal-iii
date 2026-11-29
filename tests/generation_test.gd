@@ -29,8 +29,43 @@ func _init() -> void:
 
 	_verify(AreaLayout.generate(1).cells != AreaLayout.generate(2).cells, "different seeds give different layouts")
 
+	for seed_value in range(40):
+		_verify_control_suite(seed_value)
+	_verify(AreaLayout.generate_control_suite(1).cells != AreaLayout.generate_control_suite(2).cells,
+		"control suite: different seeds give different layouts")
+
 	print("GENERATION TEST: %s" % ("PASSED" if failures == 0 else "FAILED (%d)" % failures))
 	quit(failures)
+
+
+func _verify_control_suite(seed_value: int) -> void:
+	var layout := AreaLayout.generate_control_suite(seed_value)
+	var repeat := AreaLayout.generate_control_suite(seed_value)
+	var label := "control suite seed %d" % seed_value
+	_verify(layout.cells == repeat.cells and layout.exits == repeat.exits and layout.props == repeat.props
+		and layout.fixtures == repeat.fixtures and layout.terminal_position == repeat.terminal_position,
+		label + ": identical output on repetition")
+
+	var cell_of := func(position: Vector3) -> Vector2i:
+		return Vector2i(floori(position.x / layout.cell_size), floori(position.z / layout.cell_size))
+	var start: Vector2i = cell_of.call(layout.player_position)
+	_verify(layout.reachable_cell_count(start) == layout.open_cell_count(), label + ": every open cell reachable from the start")
+	_verify(layout.is_open(cell_of.call(layout.terminal_position)), label + ": base terminal on an open cell")
+	for prop in layout.props:
+		if prop["kind"] != "clock":
+			_verify(layout.is_open(cell_of.call(prop["position"])), label + ": %s on an open cell" % prop["kind"])
+	for fixture in layout.fixtures:
+		_verify(layout.is_open(cell_of.call(fixture["position"])), label + ": fixture on an open cell")
+
+	_verify(layout.exits.size() == 2 and layout.exits[0]["side"] != layout.exits[1]["side"],
+		label + ": doorway and locked door on different sides")
+	for exit in layout.exits:
+		var outward := Vector3(exit["side"].x, 0.0, exit["side"].y)
+		var inside: Vector2i = cell_of.call(exit["position"] - outward * 0.2)
+		var beyond: Vector2i = cell_of.call(exit["position"] + outward * 0.2)
+		_verify(layout.is_open(inside) and not layout.is_open(beyond), label + ": exit on the outer wall")
+		var on_border := beyond.x == 0 or beyond.y == 0 or beyond.x == layout.size.x - 1 or beyond.y == layout.size.y - 1
+		_verify(on_border, label + ": exit leads out of the area")
 
 
 ## Length in nodes of the shortest dead end that leaves a junction (a node with three or more

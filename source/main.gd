@@ -1,6 +1,6 @@
 extends Node3D
 ## Entry point: generates the first area from the building seed, sets up the
-## environment and places the player. The seed is taken from the command line
+## environment and places the player. The game starts in the control room. The seed is taken from the command line
 ## (`-- --seed=N`) or chosen at random, and is printed at start-up.
 
 var building_seed: int
@@ -15,14 +15,15 @@ func _ready() -> void:
 	building_seed = _seed_from_arguments()
 	print("BUILDING SEED: %d" % building_seed)
 
-	var layout := AreaLayout.generate(building_seed)
+	var layout := AreaLayout.generate_control_suite(building_seed)
 	area = AreaBuilder.build(layout)
 	add_child(area)
 	base_terminal = area.get_node("BaseTerminal")
 	add_child(_create_environment())
 
 	player = Player.new()
-	player.position = layout.node_centre(layout.central_node()) + Vector3(0.0, 0.0, 2.2)
+	player.position = layout.player_position
+	player.rotation.y = layout.player_yaw
 	add_child(player)
 
 	development_console = DevelopmentConsole.new()

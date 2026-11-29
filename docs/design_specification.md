@@ -397,8 +397,10 @@ terminal-iii/
     main.tscn, main.gd          entry point; seed (`-- --seed=N`), environment, first area, player
     building/
       area.gd                   Area: one area at run time; its power circuit (breaker box)
+      wall_clock.gd             WallClock: electric clock; runs while its area is powered
     generation/
-      area_layout.gd            AreaLayout: one area's cells from a seed (plain data)
+      area_layout.gd            AreaLayout: one area's description from a seed (plain data); carving
+                                methods: corridor maze, control room suite
       area_builder.gd           AreaBuilder: mesh, collision, fixtures, exits, breaker box, terminal placeholder
     rendering/
       building_surface.gdshader procedural wall, floor and ceiling surfaces

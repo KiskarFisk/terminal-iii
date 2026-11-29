@@ -1,8 +1,8 @@
 class_name AreaBuilder
 extends RefCounted
-## Builds the scene for one area from its AreaLayout: one mesh with floor,
-## ceiling and wall surfaces, trimesh collision, light fixtures, exits, the
-## breaker box and the base terminal.
+## Builds the scene for one area from its AreaLayout's description, whatever the carving
+## method: one mesh with floor, ceiling and wall surfaces, trimesh collision, light
+## fixtures, exits, the breaker box beside the doorway, the base terminal and props.
 
 const SURFACE_SHADER := preload("res://source/rendering/building_surface.gdshader")
 const FIXTURE_COLOUR := Color(0.92, 0.96, 1.0)
@@ -24,9 +24,10 @@ static func build(layout: AreaLayout) -> Area:
 
 	_add_fixtures(area, layout)
 	for exit in layout.exits:
-		_add_exit(area, layout, exit)
-	_add_breaker_box(area, layout, layout.exits[0])
+		_add_exit(area, exit)
+	_add_breaker_box(area, layout.exits[0])
 	_add_base_terminal(area, layout)
+	_add_props(area, layout)
 	return area
 
 
@@ -82,7 +83,7 @@ static func _build_mesh(layout: AreaLayout) -> ArrayMesh:
 				_add_quad(wall_tool, left_point + up, right_point + up, right_point, left_point, -outward)
 
 	var mesh := ArrayMesh.new()
-	floor_tool.set_material(_surface_material(1, Color(0.42, 0.41, 0.38), 0.5, 0.6))
+	floor_tool.set_material(_surface_material(1, layout.floor_colour, layout.floor_tile_size, 0.6))
 	floor_tool.commit(mesh)
 	ceiling_tool.set_material(_surface_material(2, Color(0.82, 0.82, 0.79), 0.6, 0.9))
 	ceiling_tool.commit(mesh)
@@ -118,39 +119,36 @@ static func _powered_box(area: Area, size: Vector3, colour: Color, emission: flo
 	return box
 
 
-## One fluorescent strip at every open node centre (corridor junctions and rooms).
+## A fluorescent strip and its light at each fixture of the layout; the fixture's energy
+## scales both (control rooms are kept dim).
 static func _add_fixtures(area: Area, layout: AreaLayout) -> void:
 	var h := layout.ceiling_height
-	for z in layout.node_count.y:
-		for x in layout.node_count.x:
-			if not layout.is_node_open(Vector2i(x, z)):
-				continue
-			var centre := layout.node_centre(Vector2i(x, z))
-			var strip := _powered_box(area, Vector3(1.2, 0.05, 0.15), FIXTURE_COLOUR, 3.4)
-			strip.position = centre + Vector3(0.0, h - 0.025, 0.0)
-			strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			area.add_child(strip)
+	for fixture in layout.fixtures:
+		var centre: Vector3 = fixture["position"]
+		var energy: float = fixture["energy"]
+		var strip := _powered_box(area, Vector3(1.2, 0.05, 0.15), FIXTURE_COLOUR, 3.4 * energy)
+		strip.position = centre + Vector3(0.0, h - 0.025, 0.0)
+		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		area.add_child(strip)
 
-			var light := OmniLight3D.new()
-			light.position = centre + Vector3(0.0, h - 0.15, 0.0)
-			light.light_color = FIXTURE_COLOUR
-			light.light_energy = 1.0
-			light.omni_range = 6.5
-			light.shadow_enabled = true
-			# ponytail: distance fade culls far lights; switch to per-area light pooling if the frame budget suffers.
-			light.distance_fade_enabled = true
-			light.distance_fade_begin = 22.0
-			light.distance_fade_length = 6.0
-			area.add_child(light)
-			area.lights.append(light)
+		var light := OmniLight3D.new()
+		light.position = centre + Vector3(0.0, h - 0.15, 0.0)
+		light.light_color = FIXTURE_COLOUR
+		light.light_energy = energy
+		light.omni_range = 6.5
+		light.shadow_enabled = true
+		# ponytail: distance fade culls far lights; switch to per-area light pooling if the frame budget suffers.
+		light.distance_fade_enabled = true
+		light.distance_fade_begin = 22.0
+		light.distance_fade_length = 6.0
+		area.add_child(light)
+		area.lights.append(light)
 
 
-## Position on the inside face of the border wall at an exit, and the
-## outward direction of that wall.
-static func _exit_wall_point(layout: AreaLayout, exit: Dictionary) -> Array:
+## Position on the inside face of the outer wall at an exit, and the outward direction.
+static func _exit_wall_point(exit: Dictionary) -> Array:
 	var side: Vector2i = exit["side"]
-	var outward := Vector3(side.x, 0.0, side.y)
-	return [layout.node_centre(exit["node"]) + outward * layout.cell_size, outward]
+	return [exit["position"], Vector3(side.x, 0.0, side.y)]
 
 
 static func _face_wall(node: Node3D, outward: Vector3) -> void:
@@ -158,8 +156,8 @@ static func _face_wall(node: Node3D, outward: Vector3) -> void:
 	node.rotation.y = atan2(outward.x, outward.z)
 
 
-static func _add_exit(area: Area, layout: AreaLayout, exit: Dictionary) -> void:
-	var placement := _exit_wall_point(layout, exit)
+static func _add_exit(area: Area, exit: Dictionary) -> void:
+	var placement := _exit_wall_point(exit)
 	var point: Vector3 = placement[0]
 	var outward: Vector3 = placement[1]
 	var door := _box(Vector3(1.1, 2.1, 0.06), Color(0.28, 0.3, 0.32))
@@ -176,8 +174,8 @@ static func _add_exit(area: Area, layout: AreaLayout, exit: Dictionary) -> void:
 
 ## The breaker box: a cabinet on the wall beside the doorway, with one handle (up is on)
 ## and a lamp showing whether the circuit is live. Local -Z faces into the area.
-static func _add_breaker_box(area: Area, layout: AreaLayout, beside_exit: Dictionary) -> void:
-	var placement := _exit_wall_point(layout, beside_exit)
+static func _add_breaker_box(area: Area, beside_exit: Dictionary) -> void:
+	var placement := _exit_wall_point(beside_exit)
 	var point: Vector3 = placement[0]
 	var outward: Vector3 = placement[1]
 	var right := outward.cross(Vector3.UP)
@@ -206,11 +204,53 @@ static func _add_breaker_box(area: Area, layout: AreaLayout, beside_exit: Dictio
 	breaker_box.add_child(body)
 
 
-## The base terminal stands at the centre of the central room, screen facing +Z.
 static func _add_base_terminal(area: Area, layout: AreaLayout) -> void:
 	var terminal := Terminal.new()
 	terminal.name = "BaseTerminal"
 	terminal.designation = "BASE TERMINAL"
-	terminal.position = layout.node_centre(layout.central_node())
+	terminal.position = layout.terminal_position
+	terminal.rotation.y = layout.terminal_yaw
 	area.add_child(terminal)
 	area.terminals.append(terminal)
+
+
+static func _add_props(area: Area, layout: AreaLayout) -> void:
+	for prop in layout.props:
+		var node := Node3D.new()
+		node.position = prop["position"]
+		node.rotation.y = prop["yaw"]
+		area.add_child(node)
+		match prop["kind"]:
+			"dead_console":
+				# A terminal casing whose screen is dark glass: the control room's other consoles are dead.
+				Terminal.add_casing(node)
+				var glass := StandardMaterial3D.new()
+				glass.albedo_color = Color(0.03, 0.04, 0.035)
+				glass.roughness = 0.35
+				node.add_child(Terminal.screen_quad(glass))
+			"rack":
+				node.add_child(_static_box(Vector3(AreaLayout.SUITE_RACK_WIDTH, 2.0, AreaLayout.SUITE_RACK_DEPTH), Color(0.2, 0.21, 0.22), Vector3(0.0, 1.0, 0.0)))
+				for i in 3:
+					var lamp := _powered_box(area, Vector3(0.02, 0.02, 0.01), Color(0.1, 0.9, 0.2), 2.0)
+					lamp.position = Vector3(-0.2 + 0.07 * i, 1.75, AreaLayout.SUITE_RACK_DEPTH * 0.5 + 0.005)
+					node.add_child(lamp)
+			"desk":
+				node.add_child(_static_box(Vector3(1.4, 0.75, 0.7), Color(0.35, 0.34, 0.31), Vector3(0.0, 0.375, 0.0)))
+			"clock":
+				var clock := WallClock.new()
+				clock.area = area
+				clock.seconds = prop["start_seconds"]
+				node.add_child(clock)
+
+
+## A box with collision.
+static func _static_box(size: Vector3, colour: Color, position: Vector3) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.position = position
+	body.add_child(_box(size, colour))
+	var shape := CollisionShape3D.new()
+	var box_shape := BoxShape3D.new()
+	box_shape.size = size
+	shape.shape = box_shape
+	body.add_child(shape)
+	return body

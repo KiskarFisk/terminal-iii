@@ -1,6 +1,7 @@
 class_name AreaMap
 extends RefCounted
-## Draws an AreaLayout as a plan image, north (negative Z) at the top.
+## Draws an AreaLayout as a plan image, north (negative Z) at the top. Works from the
+## layout's description alone, so every carving method is drawn the same way.
 
 const SOLID := Color(0.1, 0.1, 0.11)
 const CORRIDOR := Color(0.78, 0.77, 0.72)
@@ -9,6 +10,7 @@ const FIXTURE := Color(0.95, 0.9, 0.55)
 const DOORWAY := Color(0.2, 0.85, 0.3)
 const LOCKED_DOOR := Color(0.9, 0.2, 0.15)
 const TERMINAL := Color(0.1, 0.6, 0.25)
+const PROP := Color(0.35, 0.36, 0.38)
 const BREAKER := Color(0.95, 0.55, 0.1)
 const PLAYER_START := Color(0.25, 0.45, 0.95)
 
@@ -21,32 +23,28 @@ static func render(layout: AreaLayout, pixels_per_cell := 16) -> Image:
 		for x in layout.size.x:
 			if layout.is_open(Vector2i(x, z)):
 				image.fill_rect(Rect2i(x * p, z * p, p, p), CORRIDOR)
-	for room in layout.rooms:
-		var from := AreaLayout.node_origin_cell(room.position)
-		var to := AreaLayout.node_origin_cell(room.end - Vector2i(1, 1)) + Vector2i(2, 2)
-		image.fill_rect(Rect2i(from * p, (to - from) * p), ROOM)
+	for room in layout.room_cells:
+		image.fill_rect(Rect2i(room.position * p, room.size * p), ROOM)
 
-	for z in layout.node_count.y:
-		for x in layout.node_count.x:
-			if layout.is_node_open(Vector2i(x, z)):
-				_mark(image, Vector2(AreaLayout.node_origin_cell(Vector2i(x, z)) + Vector2i(1, 1)), p, p / 4, FIXTURE)
+	var cell := func(position: Vector3) -> Vector2: return Vector2(position.x, position.z) / layout.cell_size
+	for fixture in layout.fixtures:
+		_mark(image, cell.call(fixture["position"]), p, p / 4, FIXTURE)
+	for prop in layout.props:
+		if prop["kind"] != "clock":
+			_mark(image, cell.call(prop["position"]), p, p / 2, PROP)
 
 	for exit in layout.exits:
-		var origin := AreaLayout.node_origin_cell(exit["node"])
-		var side: Vector2i = exit["side"]
-		var wall_cell := origin + (side * 2 if side.x > 0 or side.y > 0 else side)
-		var span := Vector2i(1, 0) if side.y != 0 else Vector2i(0, 1)
+		var side := Vector2(exit["side"])
 		var colour := LOCKED_DOOR if exit["kind"] == AreaLayout.ExitKind.LOCKED_DOOR else DOORWAY
-		image.fill_rect(Rect2i(wall_cell * p, (Vector2i.ONE + span) * p), colour)
+		var centre: Vector2 = cell.call(exit["position"]) + side * 0.5
+		_mark(image, centre, p, p, colour)
 		if exit["kind"] == AreaLayout.ExitKind.DOORWAY:
 			# The breaker box is on the same wall, beside the doorway.
-			var outward := Vector2(side)
-			var right := Vector2(-outward.y, outward.x)
-			_mark(image, Vector2(origin + Vector2i(1, 1)) + outward * 0.9 + right * (0.85 / layout.cell_size), p, p / 2, BREAKER)
+			var right := Vector2(-side.y, side.x)
+			_mark(image, cell.call(exit["position"]) - side * 0.15 + right * (0.85 / layout.cell_size), p, p / 2, BREAKER)
 
-	var centre := AreaLayout.node_origin_cell(layout.central_node()) + Vector2i(1, 1)
-	_mark(image, Vector2(centre), p, p, TERMINAL)
-	_mark(image, Vector2(centre) + Vector2(0.0, 2.2 / layout.cell_size), p, p / 2, PLAYER_START)
+	_mark(image, cell.call(layout.terminal_position), p, p, TERMINAL)
+	_mark(image, cell.call(layout.player_position), p, p / 2, PLAYER_START)
 	return image
 
 

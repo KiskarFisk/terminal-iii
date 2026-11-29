@@ -1,9 +1,17 @@
 class_name AreaLayout
 extends RefCounted
-## Cell layout of one area, generated deterministically from a seed.
+## Layout of one area, generated deterministically from a seed.
 ## Plain data only: no scene nodes, so it can be verified headless.
 ##
-## The area is a grid of cells. Corridors are laid on a lattice of nodes:
+## Every carving method produces the same description: a grid of open and solid cells,
+## rooms (for the plan), light fixtures, props, exits, the base terminal and the
+## player's start. AreaBuilder builds the scene from that description alone.
+##
+## Carving methods:
+##   generate()               corridor maze on a node lattice (below)
+##   generate_control_suite() the control room suite (design: docs/area_design.md section 5)
+##
+## Maze: corridors are laid on a lattice of nodes:
 ## each node is a 2 x 2 block of open cells, and adjacent nodes are joined
 ## by a 2-cell passage, giving corridors two cells wide with walls two cells
 ## thick between them. Rooms open whole rectangles of nodes.
@@ -25,11 +33,28 @@ var node_count: Vector2i
 var size: Vector2i
 var cell_size := 1.25
 var ceiling_height := 2.7
+var floor_colour := Color(0.42, 0.41, 0.38)
+## Side of a floor tile in metres; 0.6 is the raised access floor of equipment spaces.
+var floor_tile_size := 0.5
 var cells := PackedByteArray()
 var central_room := Rect2i()
 var rooms: Array[Rect2i] = []
-## Each exit: { "node": Vector2i, "side": Vector2i, "kind": ExitKind }.
+## Each exit: { "position": Vector3 (floor point on the inside face of the outer wall),
+## "side": Vector2i (outward), "kind": ExitKind }; maze exits also carry "node".
 var exits: Array[Dictionary] = []
+## Rooms in cell coordinates, for the plan.
+var room_cells: Array[Rect2i] = []
+## Each fixture: { "position": Vector3 (centre, on the floor below it), "energy": float }.
+var fixtures: Array[Dictionary] = []
+## Each prop: { "kind": String, "position": Vector3, "yaw": float }, plus kind-specific keys.
+## Local +Z of a prop is its front.
+var props: Array[Dictionary] = []
+## The base terminal; its screen (local +Z) faces along the yaw.
+var terminal_position := Vector3.ZERO
+var terminal_yaw := 0.0
+var player_position := Vector3.ZERO
+## The player looks along local -Z.
+var player_yaw := 0.0
 
 var _rng := RandomNumberGenerator.new()
 ## Open nodes, as a set.
@@ -50,6 +75,7 @@ static func generate(seed_value: int, node_count := Vector2i(10, 10)) -> AreaLay
 	layout._remove_short_dead_ends()
 	layout._place_exits()
 	layout._rasterise()
+	layout._describe_maze()
 	return layout
 
 
@@ -270,3 +296,199 @@ func _rasterise() -> void:
 				_set_open(origin + Vector2i(0, 2), origin + Vector2i(1, 3))
 	for room in rooms:
 		_set_open(node_origin_cell(room.position), node_origin_cell(room.end - Vector2i(1, 1)) + Vector2i(1, 1))
+
+
+func _describe_maze() -> void:
+	for room in rooms:
+		var from := node_origin_cell(room.position)
+		room_cells.append(Rect2i(from, node_origin_cell(room.end - Vector2i(1, 1)) + Vector2i(2, 2) - from))
+	for node: Vector2i in _nodes:
+		fixtures.append({"position": node_centre(node), "energy": 1.0})
+	for exit in exits:
+		var side: Vector2i = exit["side"]
+		exit["position"] = node_centre(exit["node"]) + Vector3(side.x, 0.0, side.y) * cell_size
+	terminal_position = node_centre(central_node())
+	player_position = terminal_position + Vector3(0.0, 0.0, 2.2)
+
+
+# ---------------------------------------------------------------------------
+# Control room suite
+# ---------------------------------------------------------------------------
+#
+# Cell plan before mirroring (north is negative Z):
+#
+#   border wall
+#   corridor ring, 2 cells wide, all round
+#   wall, 1 cell
+#   +-------------------------------+
+#   | equipment room (4 cells deep) |
+#   +--- opening -------------------+
+#   | control room      |w| office  |
+#   |  arc of consoles  |a| (4 wide)|
+#   |  facing north     |l|         |
+#   +---- opening (2) --+-+---------+
+#   wall, 1 cell; corridor ring; border wall
+#
+# The seed sets the overall size, mirrors the plan east-west and north-south,
+# and chooses the exits on the outer wall of the ring.
+
+const SUITE_CONSOLE_COUNT := 5
+const SUITE_ARC_RADIUS := 3.2
+const SUITE_ARC_SPREAD_DEGREES := 50.0
+const SUITE_RACK_WIDTH := 0.6
+const SUITE_RACK_DEPTH := 1.0
+
+
+static func generate_control_suite(seed_value: int) -> AreaLayout:
+	var layout := AreaLayout.new()
+	layout.seed_value = seed_value
+	layout._rng.seed = seed_value
+	layout._carve_control_suite()
+	return layout
+
+
+## Point in continuous cell coordinates to a floor position in metres.
+func _metres(cell_point: Vector2) -> Vector3:
+	return Vector3(cell_point.x * cell_size, 0.0, cell_point.y * cell_size)
+
+
+func _open_cells(from: Vector2i, to: Vector2i) -> void:
+	_set_open(Vector2i(mini(from.x, to.x), mini(from.y, to.y)), Vector2i(maxi(from.x, to.x), maxi(from.y, to.y)))
+
+
+func _carve_control_suite() -> void:
+	floor_colour = Color(0.36, 0.38, 0.4)
+	floor_tile_size = 0.6
+	size = Vector2i(_rng.randi_range(20, 24), _rng.randi_range(18, 22))
+	cells.resize(size.x * size.y)
+	cells.fill(CELL_SOLID)
+	var w := size.x
+	var d := size.y
+
+	# Corridor ring.
+	_open_cells(Vector2i(1, 1), Vector2i(w - 2, 2))
+	_open_cells(Vector2i(1, d - 3), Vector2i(w - 2, d - 2))
+	_open_cells(Vector2i(1, 1), Vector2i(2, d - 2))
+	_open_cells(Vector2i(w - 3, 1), Vector2i(w - 2, d - 2))
+
+	# Rooms inside the ring, with one wall cell between them and the ring.
+	var x0 := 4
+	var z0 := 4
+	var x1 := w - 5
+	var z1 := d - 5
+	var office_x := x1 - 3
+	var equipment := Rect2i(x0, z0, x1 - x0 + 1, 4)
+	var control := Rect2i(x0, z0 + 5, office_x - 1 - x0, z1 - z0 - 4)
+	var office := Rect2i(office_x, z0 + 5, x1 - office_x + 1, z1 - z0 - 4)
+	for room: Rect2i in [equipment, control, office]:
+		_open_cells(room.position, room.end - Vector2i.ONE)
+		room_cells.append(room)
+
+	# Openings: control room to the ring (2 cells), to the equipment room and to the office (1 cell each).
+	var entrance_x := control.position.x + control.size.x / 2 - 1
+	_open_cells(Vector2i(entrance_x, z1 + 1), Vector2i(entrance_x + 1, z1 + 1))
+	_open_cells(Vector2i(x0 + 1, z0 + 4), Vector2i(x0 + 1, z0 + 4))
+	_open_cells(Vector2i(office_x - 1, z1 - 1), Vector2i(office_x - 1, z1 - 1))
+
+	# Arc of consoles facing the north wall of the control room. The centre one is the base terminal.
+	var arc_centre := _metres(Vector2(control.position.x + control.size.x * 0.5, control.position.y))
+	for i in SUITE_CONSOLE_COUNT:
+		var angle := deg_to_rad(lerpf(-SUITE_ARC_SPREAD_DEGREES, SUITE_ARC_SPREAD_DEGREES, i / float(SUITE_CONSOLE_COUNT - 1)))
+		var position := arc_centre + Vector3(sin(angle), 0.0, cos(angle)) * SUITE_ARC_RADIUS
+		if i == SUITE_CONSOLE_COUNT / 2:
+			terminal_position = position
+			terminal_yaw = angle
+		else:
+			props.append({"kind": "dead_console", "position": position, "yaw": angle})
+	player_position = arc_centre + Vector3(0.0, 0.0, SUITE_ARC_RADIUS + 1.3)
+	player_yaw = 0.0
+	props.append({"kind": "clock", "position": arc_centre + Vector3(0.0, 2.1, 0.02), "yaw": 0.0,
+		"start_seconds": _rng.randi_range(0, 43199)})
+
+	# Racks along the north wall of the equipment room, fronts facing south.
+	var rack_wall := _metres(Vector2(equipment.position.x, equipment.position.y))
+	var rack_span := equipment.size.x * cell_size
+	var rack_count := int((rack_span - 0.4) / (SUITE_RACK_WIDTH + 0.1))
+	for i in rack_count:
+		var along := 0.2 + SUITE_RACK_WIDTH * 0.5 + i * (SUITE_RACK_WIDTH + 0.1)
+		props.append({"kind": "rack", "position": rack_wall + Vector3(along, 0.0, SUITE_RACK_DEPTH * 0.5), "yaw": 0.0})
+	props.append({"kind": "desk", "position": _metres(Vector2(office.position.x + office.size.x * 0.5, office.position.y + 1.2)), "yaw": 0.0})
+
+	# Light: dim over the consoles and at the entrance, as control rooms are kept; normal elsewhere.
+	fixtures.append({"position": arc_centre + Vector3(-1.6, 0.0, 2.4), "energy": 0.5})
+	fixtures.append({"position": arc_centre + Vector3(1.6, 0.0, 2.4), "energy": 0.5})
+	fixtures.append({"position": _metres(Vector2(entrance_x + 1, z1 - 0.5)), "energy": 0.3})
+	for i in 2:
+		fixtures.append({"position": _metres(Vector2(equipment.position.x + equipment.size.x * (0.25 + 0.5 * i), equipment.position.y + 2.5)), "energy": 0.8})
+	fixtures.append({"position": _metres(Vector2(office.position.x + office.size.x * 0.5, office.position.y + office.size.y * 0.5)), "energy": 0.8})
+	var x := 2
+	while x <= w - 2:
+		fixtures.append({"position": _metres(Vector2(x, 2)), "energy": 1.0})
+		fixtures.append({"position": _metres(Vector2(x, d - 2)), "energy": 1.0})
+		x += 4
+	var z := 6
+	while z <= d - 6:
+		fixtures.append({"position": _metres(Vector2(2, z)), "energy": 1.0})
+		fixtures.append({"position": _metres(Vector2(w - 2, z)), "energy": 1.0})
+		z += 4
+
+	_mirror(_rng.randi_range(0, 1) == 1, _rng.randi_range(0, 1) == 1)
+	_place_suite_exits()
+
+
+## Mirrors the whole plan east-west and/or north-south. The ring is symmetric, so only
+## the rooms, props, fixtures, terminal and start move.
+func _mirror(east_west: bool, north_south: bool) -> void:
+	if not east_west and not north_south:
+		return
+	var extent := Vector3(size.x * cell_size, 0.0, size.y * cell_size)
+	var mirrored := PackedByteArray()
+	mirrored.resize(cells.size())
+	for z in size.y:
+		for x in size.x:
+			var source := Vector2i(size.x - 1 - x if east_west else x, size.y - 1 - z if north_south else z)
+			mirrored[z * size.x + x] = cells[source.y * size.x + source.x]
+	cells = mirrored
+	var mirror_point := func(point: Vector3) -> Vector3:
+		return Vector3(extent.x - point.x if east_west else point.x, point.y, extent.z - point.z if north_south else point.z)
+	var mirror_yaw := func(yaw: float) -> float:
+		var facing := Vector2(sin(yaw), cos(yaw))
+		facing = Vector2(-facing.x if east_west else facing.x, -facing.y if north_south else facing.y)
+		return atan2(facing.x, facing.y)
+	for i in room_cells.size():
+		var room := room_cells[i]
+		var origin := Vector2i(size.x - room.end.x if east_west else room.position.x, size.y - room.end.y if north_south else room.position.y)
+		room_cells[i] = Rect2i(origin, room.size)
+	for fixture in fixtures:
+		fixture["position"] = mirror_point.call(fixture["position"])
+	for prop in props:
+		prop["position"] = mirror_point.call(prop["position"])
+		prop["yaw"] = mirror_yaw.call(prop["yaw"])
+	terminal_position = mirror_point.call(terminal_position)
+	terminal_yaw = mirror_yaw.call(terminal_yaw)
+	player_position = mirror_point.call(player_position)
+	player_yaw = mirror_yaw.call(player_yaw)
+
+
+## A doorway and a locked door on the outer wall of the ring, on different sides, kept
+## three cells clear of the corners so the breaker box fits beside the doorway.
+func _place_suite_exits() -> void:
+	var candidates: Array[Dictionary] = []
+	for x in range(4, size.x - 4):
+		candidates.append({"cell": Vector2i(x, 1), "side": Vector2i(0, -1)})
+		candidates.append({"cell": Vector2i(x, size.y - 2), "side": Vector2i(0, 1)})
+	for z in range(4, size.y - 4):
+		candidates.append({"cell": Vector2i(1, z), "side": Vector2i(-1, 0)})
+		candidates.append({"cell": Vector2i(size.x - 2, z), "side": Vector2i(1, 0)})
+	var doorway: Dictionary = candidates[_rng.randi_range(0, candidates.size() - 1)]
+	var others := candidates.filter(func(entry: Dictionary) -> bool: return entry["side"] != doorway["side"])
+	var locked: Dictionary = others[_rng.randi_range(0, others.size() - 1)]
+	for pair in [[doorway, ExitKind.DOORWAY], [locked, ExitKind.LOCKED_DOOR]]:
+		var entry: Dictionary = pair[0]
+		var cell: Vector2i = entry["cell"]
+		var side: Vector2i = entry["side"]
+		exits.append({
+			"position": _metres(Vector2(cell) + Vector2(0.5, 0.5) + Vector2(side) * 0.5),
+			"side": side,
+			"kind": pair[1],
+		})
