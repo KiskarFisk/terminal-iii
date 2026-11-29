@@ -223,11 +223,79 @@ One layout only, made of three parts:
 
 The exception to the building's sterility: the machinery is the point. Generator units, tanks and pipes built from boxes and cylinders; control cabinets; warning signage on the equipment.
 
-## 5. Open questions
+## 5. Control room
+
+### 5.1 Purpose
+
+The building is operated from here. The game starts in the control room, and it holds the base terminal. There is exactly one control room in every building.
+
+### 5.2 Layout
+
+A compact, structured suite rather than a maze. It replaces the maze of the present first area, which suits a generic small area better.
+
+| Part | Description |
+|---|---|
+| Control room | One room with an arc of console desks facing a wall. The base terminal stands at the centre of the arc; the other consoles are dead terminals, so the base terminal is the only one that works |
+| Equipment room | Behind the control room, lined with racks of the control system's equipment |
+| Shift office | A small office beside the control room, with a desk |
+| Corridor ring | A short corridor around the suite; the area's exits lead off it to the rest of the building |
+
+### 5.3 Character
+
+| Subject | Treatment |
+|---|---|
+| Light | Dimmer than elsewhere, as real control rooms are kept so that screens can be read: light falls on the consoles, and the edges of the room are dark |
+| Floor | Raised access floor: 600 mm tiles with visible seams (a further pattern in the surface shader) |
+| Sound | The hum of equipment fans, and now and then the click of a relay from the equipment room |
+| Clock | A wall clock showing time passing |
+
+### 5.4 Contents
+
+Console desks, the dead terminals, the clock and the equipment racks. Otherwise bare. There is no mimic board or other overview of the building's state.
+
+## 6. Stair cores and lift lobbies
+
+### 6.1 Purpose
+
+Vertical circulation. Stairs and lifts are grouped into **cores**: vertical towers passing through the levels they serve. Each core is its own area, spanning those levels, with its own breaker box. On each level it serves, a small lobby opens onto that level's areas.
+
+### 6.2 Kinds of core
+
+| Kind | Description |
+|---|---|
+| Stair core | Stairs only. The most common kind; needs no power |
+| Lift core | One or two lifts, with a small lobby on each level served |
+| Combined core | Stairs and lifts together, as in most real buildings; the main routes |
+| Goods lift | A large, slow lift with a plain steel car, serving the plant and storage levels |
+
+A lift need not stop at every level it passes: some serve only certain levels.
+
+### 6.3 Stairs
+
+| Subject | Treatment |
+|---|---|
+| Dimensions | Real stair dimensions: risers of about 17 cm, goings of about 28 cm; two flights per storey with a half landing between them |
+| Signage | A large stencilled level number on the wall of each landing; each core has a designation (for example `CORE B`) |
+| Character | Bare concrete, painted steel handrails, push-bar doors; reverberant, so footsteps echo |
+
+### 6.4 Lifts
+
+| Subject | Treatment |
+|---|---|
+| Speed | Realistic for old lifts: about 1–1.5 m/s, plus the door cycle at each stop |
+| Controls | Diegetic: a call button in each lobby, floor buttons in the car (operated with E), and a lamp above each lobby door showing the car's position |
+| Power | From the core's own breaker box. Without power the lift stops and its doors stay shut: unlike other doors, shaft doors cannot be opened by hand. The stairs are always the alternative |
+| Character | Lobbies a little better finished than the stairwells; a plain steel car with an indicator panel |
+
+### 6.5 Storey height
+
+Every level has the same floor-to-floor height, so that stairs and lifts line up across the building: about 4.5 m. This leaves space above lower ceilings for ducts and cable runs, as in real buildings. An area taller than one storey (such as the plant room's generator hall) spans two levels: its footprint is reserved on both, and the upper level has no area there.
+
+## 7. Open questions
 
 | # | Question |
 |---|---|
-| 1 | Required count of each kind; number of additional slots (§1.3). Fixed so far: one plant room (§4) |
+| 1 | Required count of each kind; number of additional slots (§1.3). Fixed so far: one plant room (§4), one control room (§5) |
 | 2 | Number of areas and levels; target time to cross the building (§1.4) |
 | 3 | Size range for each kind (§1.5) |
 | 4 | Fittings for each kind (§1.6) |

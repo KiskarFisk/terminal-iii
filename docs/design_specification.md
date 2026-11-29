@@ -208,13 +208,15 @@ The building is divided into **areas**. Generation works at two levels, both dri
 
 Two seeds therefore differ both in each area's interior and in how the areas join up.
 
-Every area is of a **kind**, and every kind has a reason for being in the archive: office corridors, storage halls, service tunnels, plant rooms, the control room, cable vaults and distribution frames, tape and media vaults, climate plant, fire suppression plant, battery and switchgear rooms, the transmission room, the index and catalogue room, media handling rooms, maintenance workshops and spares stores, stair cores and lift lobbies, and staff facilities. Kinds differ substantially in size, layout, ceiling height, materials, colour and sound; storage halls are far larger than the first area, which is typical of a small one. Most areas are sterile; some have cable runs. Each run contains a required number of each kind plus additional slots filled per seed. The building is huge: crossing it takes a long time. The reasoning and remaining questions are kept in `docs/area_design.md`.
+Every area is of a **kind**, and every kind has a reason for being in the archive: office corridors, storage halls, service tunnels, plant rooms, the control room, cable vaults and distribution frames, tape and media vaults, climate plant, fire suppression plant, battery and switchgear rooms, the transmission room, the index and catalogue room, media handling rooms, maintenance workshops and spares stores, stair cores and lift lobbies, and staff facilities. Kinds differ substantially in size, layout, ceiling height, materials, colour and sound; storage halls are far larger than the first area, which is typical of a small one. Most areas are sterile; some have cable runs. Each run contains a required number of each kind plus additional slots filled per seed. There is exactly one control room, where the game starts and the base terminal stands, and exactly one plant room. The building is huge: crossing it takes a long time. The reasoning and remaining questions are kept in `docs/area_design.md`.
 
 ### 3.2.1 Levels
 
 The building has more than one level (storey). Some areas must be on a different level from others, so every seed produces a building of several levels.
 
 Levels are contiguous: every level from the lowest to the highest holds at least one area. No level is left empty.
+
+Every level has the same floor-to-floor height (about 4.5 m), so that cores line up across the building. An area taller than one storey spans two levels; its footprint is reserved on both.
 
 ### 3.2.2 Connections
 
@@ -227,6 +229,8 @@ The type of each connection between areas is chosen by the seed:
 | Lift | On different levels | Less common |
 
 Areas on different levels can only be joined by a stairwell or a lift. A stairwell or lift may span many levels. The proportions of each type are open (§7).
+
+Stairs and lifts are grouped into **cores**: each core is its own area, spanning the levels it serves, with its own breaker box and a lobby on each level. Without power a lift stops and its doors stay shut (shaft doors cannot be opened by hand); stairs need no power. A lift need not stop at every level it passes. Details are in `docs/area_design.md` §6.
 
 ### 3.3 Generation
 
