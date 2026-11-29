@@ -171,7 +171,7 @@ An unpowered area loses:
 | Lockdown | An area's doors close, sealing it off; the player may be shut in or shut out | Ends when its timer expires; the timer can be shortened from the base terminal (§4.2) |
 | Poison gas leak | Gas fills a specific area. Contact kills the player after a short time | The environmental terminal (§4.2) |
 
-Apart from lockdowns, some areas are locked from the outset, closed off by doors. A locked area is opened with its access file, run through the access application on the base terminal (§2.2).
+Apart from lockdowns, some areas are locked from the outset, closed off by doors. A locked area is opened with its access file, run through the access application on the base terminal (§2.2). The first area's locked door is one of these: it stays locked until access files exist.
 
 ### 2.5 Storyteller
 
@@ -205,7 +205,9 @@ The building is divided into **areas**. Generation works at two levels, both dri
 | Building | Which areas connect to which, and where the connections are |
 | Area | The area's internal layout of corridors |
 
-Two seeds therefore differ both in each area's interior and in how the areas join up. Number of areas and what distinguishes one area from another are open (§7).
+Two seeds therefore differ both in each area's interior and in how the areas join up.
+
+Every area is of a **kind**, and every kind has a reason for being in the archive: office corridors, storage halls, service tunnels, plant rooms, the control room, cable vaults and distribution frames, tape and media vaults, climate plant, fire suppression plant, battery and switchgear rooms, the transmission room, the index and catalogue room, media handling rooms, maintenance workshops and spares stores, stair cores and lift lobbies, and staff facilities. Kinds differ substantially in size, layout, ceiling height, materials, colour and sound; storage halls are far larger than the first area, which is typical of a small one. Most areas are sterile; some have cable runs. Each run contains a required number of each kind plus additional slots filled per seed. The building is huge: crossing it takes a long time. The reasoning and remaining questions are kept in `docs/area_design.md`.
 
 ### 3.2.1 Levels
 
@@ -245,6 +247,8 @@ Areas on different levels can only be joined by a stairwell or a lift. A stairwe
 
 Stages 1–3 produce plain data with no scene nodes, so they can be tested headless. Stage 4 builds the scene from that data.
 
+**Streaming.** The building is too large to exist as scene geometry all at once. Stages 1–3 run for the whole building at the start of a game; their data is small. Stage 4 runs per area as the player approaches: an area's geometry, fixtures and terminals are built when the player comes within range and freed when the player is far enough away. The state of every area (power, locks, files, terminal contents) is kept in data, never only in the scene, so freeing an area loses nothing. Where the player can see from one area into another (through a doorway), the neighbour is built before it comes into view.
+
 #### 3.3.3 Building plan
 
 The seed chooses the number of areas and levels and assigns each area a level, leaving no level empty (§3.2.1). A spanning tree over the areas guarantees connectivity; a few extra edges add loops. Each edge receives a connection type by the rules of §3.2.2.
@@ -255,7 +259,7 @@ Each level is a grid of square cells (provisionally 2–3 m). An area's footprin
 
 #### 3.3.5 Interiors
 
-Within its footprint, each area is carved into corridors and rooms. Connection cells (doorways, shaft entrances) are fixed first and are guaranteed reachable. The carving method may differ per area:
+Within its footprint, each area is carved into corridors and rooms. Connection cells (doorways, shaft entrances) are fixed first and are guaranteed reachable. Areas do not all use the same carving method; the method is chosen per area:
 
 | Method | Character |
 |---|---|
@@ -420,6 +424,7 @@ terminal-iii/
   docs/
     design_specification.md   this document
     naming_conventions.md     vocabulary and form of every name and string
+    area_design.md            questions and answers on the building's areas (in discussion)
 ```
 
 ## 7. Open items
@@ -431,7 +436,7 @@ terminal-iii/
 | 3 | Elements shared with TERMINAL and TERMINAL II, beyond terminal interaction |
 | 4 | Setting: what the archive's data is; where data sent out goes |
 | 5 | Whether the player can enter a seed; cell size; room size limits |
-| 6 | Size of the building; number of areas |
+| 6 | Size of the building; number of areas and levels. The building is to be very large |
 | 7 | Terminals: remaining special terminals; set of applications; how much the base terminal reveals about locations |
 | 8 | Terminal placement rules; designation scheme for storage terminals; number of terminals |
 | 10 | Visual style, lighting, sound |
