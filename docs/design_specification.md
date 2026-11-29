@@ -149,7 +149,8 @@ The building has a power system.
 | Supply | Limited: there is only enough power for some of the areas at once |
 | Daisy chains | Some areas are chained together: a downstream area's breaker is fed through an upstream area, so it can be powered only while the upstream area is |
 | Breakers | Each breaker box has one switch for the whole area, operated in person with E. Switching it off cuts every powered thing in the area at once: fixtures, indicator lamps, terminals (a terminal restarts from a cleared screen when power returns). Turning on power to more areas is a principal means of reaching more of the building. Because supply is limited, switching areas off to free power for others is necessary at points. The player cannot lock themselves out: an area's breaker is inside that area, so the player is always beside it when switching it off and can switch it back on, and any route walked afterwards was walked without that power and can be walked back |
-| Power terminal | Shows power draw and manages power generation (§4.2); it does not switch breakers |
+| Power terminal | Shows power draw and manages power generation (§4.2); it does not switch breakers. It stands in the control room of the plant room, of which every building has exactly one |
+| Generation | The plant room holds several generator units, only some running at the start. Starting a unit from the power terminal raises the supply; a unit takes minutes to start and synchronise. A unit tripping off line is the cause of the storyteller's power outages. The source of the power is unstated and nothing (fuel or otherwise) is tracked. The plant room itself is always powered |
 
 The seed determines the chains and the supply.
 

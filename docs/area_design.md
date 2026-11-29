@@ -142,11 +142,92 @@ Hall, junction and hall lie in a straight line, so a column of halls is one long
 | Terminal screens | A set holds several hundred terminals; one display pipeline each (about 5 MB of video memory) is too much. Storage terminals share a small pool of live pipelines, assigned to the terminals nearest the player; the others show a cheaper screen until approached |
 | Streaming unit | The hall, not the whole set |
 
-## 3. Open questions
+## 3. Office corridors
+
+### 3.1 Purpose
+
+The administration of the archive: scheduling, records administration, correspondence. People worked here, so it is the most human-scaled kind of area. It is also where files turn up in places the player would not expect: left on an office terminal rather than in storage.
+
+### 3.2 Layouts
+
+All four are used; the seed chooses one per area. Each is a carving method.
+
+| Layout | Description |
+|---|---|
+| Double-loaded corridor | A central corridor with small offices on both sides behind numbered doors. Long rows of identical doors repeat the storage halls on a smaller scale |
+| Ring around a core | A corridor loops around a central block of stairs, lifts and toilets, with offices on the outer side, as real office floors are built. It contains a stair core |
+| Comb | One main corridor with dead-end branch corridors, each lined with offices |
+| Open-plan floor | A large room divided by partitions about 1.2 m high: the player sees over them but cannot pass through. The one layout with long views at head height |
+
+### 3.3 Character
+
+| Subject | Treatment |
+|---|---|
+| Ceiling | Lower than elsewhere, about 2.4 m |
+| Floor | Carpet tiles (a further pattern in the surface shader) |
+| Walls and doors | Walls in a dull institutional paint; doors in a contrasting colour |
+| Light | Warmer fluorescent light, evenly spaced |
+| Sound | The hiss of ventilation and the faint buzz of the fittings |
+
+### 3.4 Contents
+
+Sterile. Offices are mostly empty: perhaps a desk, and in some a terminal. Some office terminals are application terminals, so a processing step may send the player to a particular office. Office doors are ordinary doors opened by hand.
+
+### 3.5 Signage
+
+| Subject | Marking |
+|---|---|
+| Office | A room number on its door |
+| Entrance | A directory board listing the offices by function, for example `RECORDS ADMINISTRATION 3-01 TO 3-12` |
+
+## 4. Plant room
+
+### 4.1 Purpose
+
+Generation and distribution of the building's power. The plant room is the physical side of what the power terminal reports, and the power terminal is in it.
+
+There is exactly one plant room in every building.
+
+### 4.2 Generation
+
+Generation is physical. The plant holds several generator units, of which only some are running at the start. Starting a further unit from the power terminal raises the supply, so that more areas can be powered (design specification §2.3).
+
+| Subject | Rule |
+|---|---|
+| Start-up | Realistic: a unit takes minutes to start, run up and synchronise before it can take load |
+| Visibility | Each unit has status lamps, and a running unit drones; the state of the plant can be seen and heard before reaching the terminal, and heard from neighbouring areas |
+| Trips | A unit tripping off line is the in-world cause of the storyteller's power outages (design specification §2.5) |
+| Source | Unstated. Fuel or any other input is not tracked |
+| Station supply | The plant room itself is always powered. The separate supply that makes this so is not shown |
+
+### 4.3 Layout
+
+One layout only, made of three parts:
+
+| Part | Description |
+|---|---|
+| Generator hall | A very tall room (6–8 m, the tallest space in the building) with the units in a row on plinths |
+| Switchgear room | A long room lined on both sides with distribution cabinets, one per circuit, each labelled with the areas it feeds |
+| Control room | A small room holding the power terminal |
+
+### 4.4 Character
+
+| Subject | Treatment |
+|---|---|
+| Floor | Grey painted concrete with yellow walkway and hazard lines |
+| Light | High-bay lamps hanging from the ceiling, in the cold blue-green of mercury-vapour lamps, distinct from the fluorescent light elsewhere |
+| Overhead | Cable trays and pipework: the principal place for cable runs |
+| Sound | The generators' drone, rising with load, and silence when they are stopped |
+
+### 4.5 Contents
+
+The exception to the building's sterility: the machinery is the point. Generator units, tanks and pipes built from boxes and cylinders; control cabinets; warning signage on the equipment.
+
+## 5. Open questions
 
 | # | Question |
 |---|---|
-| 1 | Required count of each kind; number of additional slots (§1.3) |
+| 1 | Required count of each kind; number of additional slots (§1.3). Fixed so far: one plant room (§4) |
 | 2 | Number of areas and levels; target time to cross the building (§1.4) |
 | 3 | Size range for each kind (§1.5) |
 | 4 | Fittings for each kind (§1.6) |
