@@ -31,7 +31,8 @@ const SHORT_DEAD_END_NODES := 2
 var seed_value: int
 var node_count: Vector2i
 var size: Vector2i
-var cell_size := 1.25
+const CELL_SIZE := 1.25
+var cell_size := CELL_SIZE
 var ceiling_height := 2.7
 var floor_colour := Color(0.42, 0.41, 0.38)
 ## Side of a floor tile in metres; 0.6 is the raised access floor of equipment spaces.
@@ -1239,7 +1240,7 @@ func _carve_storage_set() -> void:
 				var position: Vector3 = to_point.call(along, across)
 				storage_terminals.append({"position": position, "yaw": yaw_of.call(facing), "number": first_number + index, "hall": hall})
 				# Its number, on a label on the front of the desk.
-				signs.append({"text": "%04d" % (first_number + index), "position": position + facing * 0.352 + Vector3.UP * 0.62,
+				signs.append({"text": "%04d" % (first_number + index), "number": first_number + index, "position": position + facing * 0.352 + Vector3.UP * 0.62,
 					"yaw": yaw_of.call(facing), "glyph_height": 0.07, "ink": Color(0.08, 0.08, 0.08), "background": Color(0.86, 0.85, 0.8)})
 
 			# On the wall beside the aisle at each end: the hall's number inside, and on the junction

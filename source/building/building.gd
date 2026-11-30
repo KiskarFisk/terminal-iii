@@ -31,6 +31,10 @@ var doors := {}
 var lifts: Array[Lift] = []
 
 var _since_update := 0.0
+## Layouts being generated on worker threads while the player walks: "id:level" ->
+## {"task": WorkerThreadPool task, "area", "level", "result": {"layout"}}. The layout is plain data,
+## safe to make off the main thread; the nodes are built on the main thread, one area a frame.
+var _pending := {}
 
 
 func _init(building_plan: BuildingPlan) -> void:
@@ -43,11 +47,12 @@ func _init(building_plan: BuildingPlan) -> void:
 	add_child(archive)
 	archive.lock_released.connect(_on_lock_released)
 	strips = FloorStrips.compute(plan)
+	AreaBuilder.prepare()
 
 
 ## The lifts stand from the start, whether or not their core is built: each holds its own state.
 func _ready() -> void:
-	var cell_size := AreaLayout.new().cell_size
+	var cell_size := AreaLayout.CELL_SIZE
 	for core in plan.areas:
 		if core["kind"] != "stair_core":
 			continue
@@ -70,11 +75,17 @@ func control_area() -> Area:
 
 func area_origin(area: Dictionary, level: int) -> Vector3:
 	var cell: Vector2i = area["footprint"].position
-	return Vector3(cell.x, 0.0, cell.y) * AreaLayout.new().cell_size + Vector3.UP * level * BuildingPlan.STOREY_HEIGHT
+	return Vector3(cell.x, 0.0, cell.y) * AreaLayout.CELL_SIZE + Vector3.UP * level * BuildingPlan.STOREY_HEIGHT
 
 
 ## Builds what is near the player now, rather than at the next interval.
 func update_now() -> void:
+	_update(false)
+
+
+## Frees what is far, and builds what is near: at once, or (streaming) by starting its layout on a
+## worker thread, to be built in a later frame.
+func _update(streaming: bool) -> void:
 	_since_update = 0.0
 	if player == null:
 		return
@@ -86,10 +97,22 @@ func update_now() -> void:
 			var distance := _distance_to(area, position)
 			var near_level := absi(level - player_level) <= 1
 			if not built.has(key) and near_level and distance < BUILD_DISTANCE:
-				_build(area, level)
+				if not streaming:
+					_build(area, level, _take_layout(key))
+				elif not _pending.has(key):
+					var result := {}
+					var task := WorkerThreadPool.add_task(func() -> void:
+						result["layout"] = AreaLayout.for_area(plan, area, level)
+						result["surfaces"] = AreaBuilder.mesh_surfaces(result["layout"]))
+					_pending[key] = {"task": task, "area": area, "level": level, "result": result}
 			elif built.has(key) and (not near_level or distance > FREE_DISTANCE):
 				_free(key)
 	_update_doors()
+	_show_lifts()
+
+
+## A lift is shown while any level of its core is built.
+func _show_lifts() -> void:
 	for lift in lifts:
 		var core: Dictionary = plan.areas[lift.get_meta("core")]
 		lift.visible = _floor_levels(core).any(func(level: int) -> bool: return built.has(_key(core, level)))
@@ -98,7 +121,33 @@ func update_now() -> void:
 func _process(delta: float) -> void:
 	_since_update += delta
 	if _since_update >= UPDATE_INTERVAL:
-		update_now()
+		_update(true)
+	# One area a frame, so areas coming into range together do not stall a single frame.
+	for key: String in _pending:
+		if WorkerThreadPool.is_task_completed(_pending[key]["task"]):
+			var job: Dictionary = _pending[key]
+			var layout := _take_layout(key)
+			# The player may have walked away while it was laid out.
+			if not built.has(key) and player != null and _distance_to(job["area"], player.global_position) < FREE_DISTANCE:
+				_build(job["area"], job["level"], layout, job["result"]["surfaces"])
+				_update_doors()
+				_show_lifts()
+			break
+
+
+## The layout whose generation was started for the area, waited for; null if none was started.
+func _take_layout(key: String) -> AreaLayout:
+	if not _pending.has(key):
+		return null
+	var job: Dictionary = _pending[key]
+	_pending.erase(key)
+	WorkerThreadPool.wait_for_task_completion(job["task"])
+	return job["result"].get("layout")
+
+
+func _exit_tree() -> void:
+	for key: String in _pending.keys():
+		_take_layout(key)
 
 
 func _key(area: Dictionary, level: int) -> String:
@@ -113,7 +162,7 @@ func _floor_levels(area: Dictionary) -> Array:
 
 ## Horizontal distance from the point to the area's footprint (zero inside it).
 func _distance_to(area: Dictionary, point: Vector3) -> float:
-	var cell_size := AreaLayout.new().cell_size
+	var cell_size := AreaLayout.CELL_SIZE
 	var footprint: Rect2i = area["footprint"]
 	var low := Vector2(footprint.position) * cell_size
 	var high := Vector2(footprint.end) * cell_size
@@ -121,9 +170,10 @@ func _distance_to(area: Dictionary, point: Vector3) -> float:
 	return flat.distance_to(flat.clamp(low, high))
 
 
-func _build(area: Dictionary, level: int) -> void:
-	var layout := AreaLayout.for_area(plan, area, level)
-	var node := AreaBuilder.build(layout)
+func _build(area: Dictionary, level: int, layout: AreaLayout = null, surfaces: Array = []) -> void:
+	if layout == null:
+		layout = AreaLayout.for_area(plan, area, level)
+	var node := AreaBuilder.build(layout, surfaces)
 	node.name = "%s_LEVEL_%d" % [area["designation"].replace(" ", "_"), level]
 	node.position = area_origin(area, level)
 	add_child(node)
@@ -197,7 +247,7 @@ func _update_doors() -> void:
 
 
 func _make_door(doorway: Dictionary) -> SlidingDoor:
-	var cell_size := AreaLayout.new().cell_size
+	var cell_size := AreaLayout.CELL_SIZE
 	var side: Vector2i = doorway["side"]
 	var cell: Vector2i = doorway["cell"]
 	var door := SlidingDoor.new()
@@ -228,7 +278,7 @@ func _on_lock_released(lock: Dictionary) -> void:
 func surface_at(point: Vector3, body: Object) -> String:
 	if body is AnimatableBody3D:
 		return "metal"
-	var cell_size := AreaLayout.new().cell_size
+	var cell_size := AreaLayout.CELL_SIZE
 	var cell := Vector2i(floori(point.x / cell_size), floori(point.z / cell_size))
 	var level := floori((point.y + 0.5) / BuildingPlan.STOREY_HEIGHT)
 	for area in plan.areas:

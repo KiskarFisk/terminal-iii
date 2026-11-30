@@ -9,7 +9,7 @@ extends Node
 ## (with --closed, leaves it shut). --stairs stands at the foot of the first core's stair looking
 ## up; --stair-sign stands back to read its level sign. --tunnel stands inside the first service
 ## tunnel on level 0, looking along it.
-## --storage stands in the first hall of the storage set, looking down the aisle. --hand-lamp
+## --storage stands in the first hall of the storage set, looking down the aisle (with --powered, lit; with --label, close before a desk label). --hand-lamp
 ## switches the hand lamp on. --plant stands on the plant room's walkway, looking along the
 ## generating sets; --power-terminal locks the view to the power terminal and enters CIRCUITS. --suppression stands at
 ## the end of a row of cylinders in the first fire suppression plant. --climate stands at the end
@@ -97,7 +97,7 @@ func _ready() -> void:
 			if not main.plan.is_tunnel(tunnel) or tunnel["level"] != 0:
 				continue
 			var path: Array = tunnel["path"]
-			var cell_size: float = AreaLayout.new().cell_size
+			var cell_size: float = AreaLayout.CELL_SIZE
 			var here: Vector2i = path[3]
 			var ahead: Vector2i = path[4] - path[3]
 			main.player.global_position = Vector3(here.x + 0.5, 0.0, here.y + 0.5) * cell_size
@@ -117,6 +117,17 @@ func _ready() -> void:
 		main.player.rotation.y = atan2(-down.x, -down.z)
 		main.player.camera.rotation.x = 0.0
 		main.building.update_now()
+		if OS.get_cmdline_user_args().has("--powered"):
+			var id: int = storage["id"]
+			while id >= 0:
+				main.building.power.closed[id] = true
+				id = main.building.power.feeder[id]
+			main.building.power.changed.emit()
+		if OS.get_cmdline_user_args().has("--label"):
+			# Close before the first terminal's desk label, looking down at it.
+			main.player.global_position = main.building.area_origin(storage, storage["level"]) + first + across * 1.0
+			main.player.rotation.y = atan2(across.x, across.z)
+			main.player.camera.rotation.x = -0.75
 	if OS.get_cmdline_user_args().has("--plant") or OS.get_cmdline_user_args().has("--power-terminal"):
 		var plant: Dictionary = main.plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "plant_room")[0]
 		var layout := AreaLayout.for_area(main.plan, plant, plant["level"])

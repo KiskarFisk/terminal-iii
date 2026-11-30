@@ -1,10 +1,11 @@
 // Character generator. Produces one raster frame of single-channel intensity from
-// video text memory (cell_data) and a font ROM image, as text-mode display hardware did.
+// video text memory (cell_codes, cell_attributes) and a font ROM image, as text-mode display hardware did.
 shader_type canvas_item;
 render_mode unshaded;
 
-// 64 x 32 texels: R = code page 437 character code, G = attribute bits.
-uniform sampler2D cell_data : filter_nearest;
+// 64 x 32 texels each: the code page 437 character code, and the attribute bits.
+uniform sampler2D cell_codes : filter_nearest;
+uniform sampler2D cell_attributes : filter_nearest;
 // 16 x 16 glyphs, 8 pixels wide, cell_size.y pixels tall, code page 437 order.
 uniform sampler2D font_rom : filter_nearest;
 uniform ivec2 cell_size = ivec2(8, 16);
@@ -27,9 +28,8 @@ void fragment() {
 	ivec2 pixel = ivec2(floor(UV * raster));
 	ivec2 cell = pixel / cell_size;
 	ivec2 local = pixel - cell * cell_size;
-	vec4 data = texelFetch(cell_data, cell, 0);
-	int code = int(round(data.r * 255.0));
-	int attribute = int(round(data.g * 255.0));
+	int code = int(round(texelFetch(cell_codes, cell, 0).r * 255.0));
+	int attribute = int(round(texelFetch(cell_attributes, cell, 0).r * 255.0));
 
 	bool lit = false;
 	if (local.x < 8) {

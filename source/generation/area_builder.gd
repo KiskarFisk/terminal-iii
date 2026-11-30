@@ -5,13 +5,27 @@ extends RefCounted
 ## fixtures, exits, the breaker box beside the doorway, the base terminal and props.
 
 const SURFACE_SHADER := preload("res://source/rendering/building_surface.gdshader")
+const NUMBER_LABEL_SHADER := preload("res://source/rendering/number_label.gdshader")
 const FIXTURE_COLOUR := Color(0.92, 0.96, 1.0)
 
 
-static func build(layout: AreaLayout) -> Area:
+## Makes, once, what every area built later shares: the synthesised sounds and the lettering
+## tables. Done while the game starts rather than in the frame an area first needs one.
+static func prepare() -> void:
+	_hum_stream()
+	_fan_stream()
+	_drone_stream()
+	_hiss_stream()
+	_clunk_stream()
+	Terminal.phosphor_colour("P39")
+	Sign.render("0", Color.WHITE)
+
+
+## `surfaces`, if given, are the layout's mesh_surfaces(), made beforehand (on a worker thread).
+static func build(layout: AreaLayout, surfaces: Array = []) -> Area:
 	var area := Area.new()
 	area.name = "Area"
-	var mesh := _build_mesh(layout)
+	var mesh := _build_mesh(layout, surfaces if not surfaces.is_empty() else mesh_surfaces(layout))
 	var mesh_instance := MeshInstance3D.new()
 	mesh_instance.mesh = mesh
 	area.add_child(mesh_instance)
@@ -136,19 +150,23 @@ static func _surface_material(kind: int, colour: Color, tile_size: float, roughn
 
 
 ## Adds a quad whose corners are given clockwise as seen from its front
-## (Godot treats clockwise triangles as front-facing).
-static func _add_quad(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3) -> void:
-	for vertex in [a, b, c, a, c, d]:
-		tool.set_normal(normal)
-		tool.add_vertex(vertex)
+## (Godot treats clockwise triangles as front-facing) to a surface's vertex and normal arrays.
+static func _add_quad(surface: Array, a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3) -> void:
+	var vertices: PackedVector3Array = surface[0]
+	var normals: PackedVector3Array = surface[1]
+	vertices.append_array([a, b, c, a, c, d])
+	for i in 6:
+		normals.append(normal)
 
 
-static func _build_mesh(layout: AreaLayout) -> ArrayMesh:
-	var floor_tool := SurfaceTool.new()
-	var ceiling_tool := SurfaceTool.new()
-	var wall_tool := SurfaceTool.new()
-	for tool in [floor_tool, ceiling_tool, wall_tool]:
-		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+## Floor, ceiling and walls: [vertices, normals] for each of the three surfaces. Floor and ceiling
+## are laid in strips, one quad for each run of cells along a row, so the mesh and its collision have
+## few triangles; the surface shader works from world position, so a strip looks the same as the
+## cells it covers. Plain data, safe to make off the main thread.
+static func mesh_surfaces(layout: AreaLayout) -> Array:
+	var floor_surface := [PackedVector3Array(), PackedVector3Array()]
+	var ceiling_surface := [PackedVector3Array(), PackedVector3Array()]
+	var wall_surface := [PackedVector3Array(), PackedVector3Array()]
 
 	var s := layout.cell_size
 	var h := layout.ceiling_height
@@ -156,18 +174,26 @@ static func _build_mesh(layout: AreaLayout) -> ArrayMesh:
 	# Walls may rise above the ceiling to meet the floor of the level above (stair cores).
 	var wall_up := Vector3.UP * (layout.wall_height if layout.wall_height > 0.0 else h)
 	for z in layout.size.y:
-		for x in layout.size.x:
+		var floor_run := -1
+		var ceiling_run := -1
+		for x in layout.size.x + 1:
 			var cell := Vector2i(x, z)
-			if not layout.is_open(cell):
+			var open := x < layout.size.x and layout.is_open(cell)
+			# A strip ends where the run of floor (or of ceiling) along the row ends.
+			var floored := open and not layout.open_below.has(cell)
+			var ceiled := open and not layout.open_above.has(cell)
+			if floor_run >= 0 and not floored:
+				_add_quad(floor_surface, Vector3(floor_run * s, 0.0, z * s), Vector3(x * s, 0.0, z * s), Vector3(x * s, 0.0, (z + 1) * s), Vector3(floor_run * s, 0.0, (z + 1) * s), Vector3.UP)
+				floor_run = -1
+			elif floor_run < 0 and floored:
+				floor_run = x
+			if ceiling_run >= 0 and not ceiled:
+				_add_quad(ceiling_surface, Vector3(ceiling_run * s, h, z * s), Vector3(ceiling_run * s, h, (z + 1) * s), Vector3(x * s, h, (z + 1) * s), Vector3(x * s, h, z * s), Vector3.DOWN)
+				ceiling_run = -1
+			elif ceiling_run < 0 and ceiled:
+				ceiling_run = x
+			if not open:
 				continue
-			var a := Vector3(x * s, 0.0, z * s)
-			var b := Vector3((x + 1) * s, 0.0, z * s)
-			var c := Vector3((x + 1) * s, 0.0, (z + 1) * s)
-			var d := Vector3(x * s, 0.0, (z + 1) * s)
-			if not layout.open_below.has(cell):
-				_add_quad(floor_tool, a, b, c, d, Vector3.UP)
-			if not layout.open_above.has(cell):
-				_add_quad(ceiling_tool, a + up, d + up, c + up, b + up, Vector3.DOWN)
 
 			var centre := Vector3((x + 0.5) * s, 0.0, (z + 0.5) * s)
 			for direction in AreaLayout.DIRECTIONS:
@@ -178,7 +204,7 @@ static func _build_mesh(layout: AreaLayout) -> ArrayMesh:
 				var edge := centre + outward * s * 0.5
 				var left_point := edge - right * s * 0.5
 				var right_point := edge + right * s * 0.5
-				_add_quad(wall_tool, left_point + wall_up, right_point + wall_up, right_point, left_point, -outward)
+				_add_quad(wall_surface, left_point + wall_up, right_point + wall_up, right_point, left_point, -outward)
 			# Round a hole in the ceiling, the edge of the slab between the ceiling and the floor above.
 			if layout.open_above.has(cell):
 				for direction in AreaLayout.DIRECTIONS:
@@ -189,21 +215,41 @@ static func _build_mesh(layout: AreaLayout) -> ArrayMesh:
 					var edge := centre + outward * s * 0.5
 					var left_point := edge - right * s * 0.5
 					var right_point := edge + right * s * 0.5
-					_add_quad(wall_tool, left_point + wall_up, right_point + wall_up, right_point + up, left_point + up, -outward)
+					_add_quad(wall_surface, left_point + wall_up, right_point + wall_up, right_point + up, left_point + up, -outward)
+	return [floor_surface, ceiling_surface, wall_surface]
 
+
+## The area's mesh from its surfaces (mesh_surfaces), each with its material.
+static func _build_mesh(layout: AreaLayout, surfaces: Array) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
-	floor_tool.set_material(_surface_material(1, layout.floor_colour, layout.floor_tile_size, 0.6))
-	floor_tool.commit(mesh)
 	# A tile size of zero means a plain concrete soffit: the joints are set too far apart to show.
 	var ceiling_tiles := layout.ceiling_tile_size if layout.ceiling_tile_size > 0.0 else 1000.0
-	ceiling_tool.set_material(_surface_material(2, layout.ceiling_colour, ceiling_tiles, 0.9))
-	ceiling_tool.commit(mesh)
-	wall_tool.set_material(_surface_material(0, layout.wall_colour, 0.6, 0.85))
-	wall_tool.commit(mesh)
+	for entry in [[surfaces[0], _surface_material(1, layout.floor_colour, layout.floor_tile_size, 0.6)],
+			[surfaces[1], _surface_material(2, layout.ceiling_colour, ceiling_tiles, 0.9)],
+			[surfaces[2], _surface_material(0, layout.wall_colour, 0.6, 0.85)]]:
+		var surface: Array = entry[0]
+		if surface[0].is_empty():
+			continue
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = surface[0]
+		arrays[Mesh.ARRAY_NORMAL] = surface[1]
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, entry[1])
 	return mesh
 
 
+## Plain boxes of one size and colour share one mesh and material: fewer resources to make, and
+## fewer for the renderer to tell apart. A glowing box has its own, since its glow is switched.
+static var _plain_boxes := {}
+
+
 static func _box(size: Vector3, colour: Color, emission := 0.0) -> MeshInstance3D:
+	var key := "%s %s" % [size, colour]
+	if emission == 0.0 and _plain_boxes.has(key):
+		var shared := MeshInstance3D.new()
+		shared.mesh = _plain_boxes[key]
+		return shared
 	var box := BoxMesh.new()
 	box.size = size
 	var material := StandardMaterial3D.new()
@@ -217,6 +263,8 @@ static func _box(size: Vector3, colour: Color, emission := 0.0) -> MeshInstance3
 		material.emission_energy_multiplier = emission
 		material.set_meta("energy", emission)
 	box.material = material
+	if emission == 0.0:
+		_plain_boxes[key] = box
 	var instance := MeshInstance3D.new()
 	instance.mesh = box
 	return instance
@@ -848,7 +896,12 @@ static func _add_stairs(area: Area, layout: AreaLayout) -> void:
 		var body := _static_box(solid["size"], solid["colour"], solid["centre"])
 		body.rotation.y = solid["yaw"]
 		area.add_child(body)
+	var numbered := layout.signs.filter(func(entry: Dictionary) -> bool: return entry.has("number"))
+	if not numbered.is_empty():
+		area.add_child(_number_labels(numbered))
 	for entry in layout.signs:
+		if entry.has("number"):
+			continue
 		var mount := Node3D.new()
 		mount.position = entry["position"]
 		mount.rotation.y = entry["yaw"]
@@ -867,6 +920,32 @@ static func _add_stairs(area: Area, layout: AreaLayout) -> void:
 			panel.position.z = 0.007
 	for lamp in layout.wall_lamps:
 		_add_wall_lamp(area, lamp["position"], lamp["yaw"], lamp["energy"])
+
+
+## Four-digit number labels, all of one size and colour (the storage terminals' desk labels), as
+## one instanced mesh: the number of each is drawn by the shader from the font ROM.
+static func _number_labels(entries: Array) -> MultiMeshInstance3D:
+	var first: Dictionary = entries[0]
+	var quad := QuadMesh.new()
+	quad.size = Vector2(4 * Sign.GLYPH.x, Sign.GLYPH.y) * first["glyph_height"] / Sign.GLYPH.y
+	var material := ShaderMaterial.new()
+	material.shader = NUMBER_LABEL_SHADER
+	material.set_shader_parameter("font_rom", load(Sign.FONT_ROM))
+	material.set_shader_parameter("ink", first["ink"])
+	material.set_shader_parameter("background", first["background"])
+	quad.material = material
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_custom_data = true
+	multimesh.mesh = quad
+	multimesh.instance_count = entries.size()
+	for i in entries.size():
+		multimesh.set_instance_transform(i, Transform3D(Basis(Vector3.UP, entries[i]["yaw"]), entries[i]["position"]))
+		multimesh.set_instance_custom_data(i, Color(entries[i]["number"], 0.0, 0.0, 0.0))
+	var instance := MultiMeshInstance3D.new()
+	instance.multimesh = multimesh
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return instance
 
 
 ## A small lamp in the head of a doorway, on the area's circuit, so the way through the wall is

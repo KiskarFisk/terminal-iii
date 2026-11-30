@@ -11,12 +11,18 @@ const FONT_ROM := "res://data/fonts/font_rom_vga_8x16.png"
 const GLYPH := Vector2i(8, 16)
 
 static var _font: Image = null
+## Lettering already drawn, by text and colours: the same sign is not drawn twice.
+static var _textures := {}
+## Glyph images in one ink, by ink and character code: lit pixels in the ink, the rest clear.
+static var _glyphs := {}
 
 
 ## `glyph_height` is the height of one line of lettering in metres. Lines are separated by "\n".
 static func make(text: String, glyph_height: float, ink: Color, background := Color(0, 0, 0, 0)) -> MeshInstance3D:
-	var image := render(text, ink, background)
-	var texture := ImageTexture.create_from_image(image)
+	var key := "%s|%s|%s" % [text, ink, background]
+	if not _textures.has(key):
+		_textures[key] = ImageTexture.create_from_image(render(text, ink, background))
+	var texture: ImageTexture = _textures[key]
 	var material := StandardMaterial3D.new()
 	material.albedo_texture = texture
 	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
@@ -27,7 +33,7 @@ static func make(text: String, glyph_height: float, ink: Color, background := Co
 	var quad := QuadMesh.new()
 	var lines := text.split("\n")
 	var scale := glyph_height / GLYPH.y
-	quad.size = Vector2(image.get_width(), image.get_height()) * scale
+	quad.size = Vector2(texture.get_width(), texture.get_height()) * scale
 	quad.material = material
 	var panel := MeshInstance3D.new()
 	panel.mesh = quad
@@ -50,10 +56,19 @@ static func render(text: String, ink: Color, background := Color(0, 0, 0, 0)) ->
 		var line: String = lines[row]
 		var start := (columns - line.length()) / 2
 		for index in line.length():
-			var code := TextBuffer.to_code(line[index])
-			var source := Vector2i((code % 16) * GLYPH.x, (code / 16) * GLYPH.y)
-			for y in GLYPH.y:
-				for x in GLYPH.x:
-					if _font.get_pixel(source.x + x, source.y + y).r > 0.5:
-						image.set_pixel((start + index) * GLYPH.x + x, row * GLYPH.y + y, ink)
+			var glyph := _glyph(TextBuffer.to_code(line[index]), ink)
+			image.blend_rect(glyph, Rect2i(Vector2i.ZERO, GLYPH), Vector2i((start + index) * GLYPH.x, row * GLYPH.y))
 	return image
+
+
+static func _glyph(code: int, ink: Color) -> Image:
+	var key := "%s|%d" % [ink, code]
+	if not _glyphs.has(key):
+		var glyph := Image.create_empty(GLYPH.x, GLYPH.y, false, Image.FORMAT_RGBA8)
+		var source := Vector2i((code % 16) * GLYPH.x, (code / 16) * GLYPH.y)
+		for y in GLYPH.y:
+			for x in GLYPH.x:
+				if _font.get_pixel(source.x + x, source.y + y).r > 0.5:
+					glyph.set_pixel(x, y, ink)
+		_glyphs[key] = glyph
+	return _glyphs[key]

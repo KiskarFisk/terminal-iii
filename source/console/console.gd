@@ -34,6 +34,8 @@ var _caret: int = 0
 var _input_rows: int = 1
 var _history: Array = []
 var _history_index: int = -1
+var _status_drawn := ""
+var _information_drawn := false
 
 
 func _ready() -> void:
@@ -229,13 +231,19 @@ func _process(delta: float) -> void:
 		text_buffer.cursor_column = mini(_column, TextBuffer.COLUMNS - 1)
 		text_buffer.cursor_row = _row
 	_draw_status_line()
-	text_buffer.write_row(INFORMATION_ROW, " READY", TextBuffer.ATTRIBUTE_NORMAL)
+	if not _information_drawn:
+		_information_drawn = true
+		text_buffer.write_row(INFORMATION_ROW, " READY", TextBuffer.ATTRIBUTE_NORMAL)
 
 
 func _draw_status_line() -> void:
 	var clock := format_time(elapsed_seconds)
 	var line := " " + designation
 	line = line.rpad(TextBuffer.COLUMNS - clock.length() - 1) + clock + " "
+	# Drawn only when it changes: once a second, not every frame.
+	if line == _status_drawn:
+		return
+	_status_drawn = line
 	text_buffer.write_row(STATUS_ROW, line, TextBuffer.ATTRIBUTE_INVERSE)
 
 

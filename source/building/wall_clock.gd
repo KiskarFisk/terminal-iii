@@ -40,6 +40,10 @@ func _ready() -> void:
 		var instance := MeshInstance3D.new()
 		instance.mesh = box
 		instance.position.y = entry[1] * 0.5
+		# A moving hand that cast a shadow, or stood in the global illumination, would make every
+		# light near the clock redraw its shadow and the GI rebuild, every time the hand stepped.
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		instance.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		hand.add_child(instance)
 		hand.position.z = 0.017 + 0.003 * _hands_index(hand)
 		add_child(hand)

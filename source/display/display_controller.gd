@@ -21,9 +21,9 @@ var phosphor_name: String = "P39"
 ## Replaces the phosphor emission colour when not zero (linear light).
 var emission_override := Vector3.ZERO
 
-var _cell_image: Image
-var _cell_texture: ImageTexture
-var _cell_bytes := PackedByteArray()
+## Video text memory as two textures, uploaded straight from the text buffer's byte arrays.
+var _code_texture: ImageTexture
+var _attribute_texture: ImageTexture
 var _generator_viewport: SubViewport
 var _generator_rect: ColorRect
 var _generator_material: ShaderMaterial
@@ -32,7 +32,6 @@ var _persistence_rects: Array[ColorRect] = []
 var _persistence_materials: Array[ShaderMaterial] = []
 var _output_rect: ColorRect
 var _output_material: ShaderMaterial
-var _phosphors: Dictionary = {}
 var _persistence_seconds: float = 0.04
 var _raster_size := Vector2i(512, 512)
 var _time: float = 0.0
@@ -41,15 +40,14 @@ var _time: float = 0.0
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_load_phosphors()
-	_cell_image = Image.create(TextBuffer.COLUMNS, TextBuffer.ROWS, false, Image.FORMAT_RG8)
-	_cell_texture = ImageTexture.create_from_image(_cell_image)
-	_cell_bytes.resize(TextBuffer.COLUMNS * TextBuffer.ROWS * 2)
+	_code_texture = ImageTexture.create_from_image(Image.create(TextBuffer.COLUMNS, TextBuffer.ROWS, false, Image.FORMAT_R8))
+	_attribute_texture = ImageTexture.create_from_image(Image.create(TextBuffer.COLUMNS, TextBuffer.ROWS, false, Image.FORMAT_R8))
 
 	_generator_viewport = _make_viewport("CharacterGenerator")
 	_generator_material = _make_material("res://source/display/character_generator.gdshader")
 	_generator_rect = _make_rect(_generator_viewport, _generator_material)
-	_generator_material.set_shader_parameter("cell_data", _cell_texture)
+	_generator_material.set_shader_parameter("cell_codes", _code_texture)
+	_generator_material.set_shader_parameter("cell_attributes", _attribute_texture)
 
 	for index in range(2):
 		var viewport := _make_viewport("PhosphorPersistence%d" % index)
@@ -102,13 +100,16 @@ func _make_rect(viewport: SubViewport, material: ShaderMaterial) -> ColorRect:
 	return rect
 
 
-func _load_phosphors() -> void:
-	var file := FileAccess.open(PHOSPHOR_PATH, FileAccess.READ)
-	if file == null:
-		return
-	var parsed: Variant = JSON.parse_string(file.get_as_text())
-	if typeof(parsed) == TYPE_DICTIONARY:
-		_phosphors = parsed["phosphors"]
+## The phosphor table (data/display/phosphor.json), read once for every display.
+static var _phosphor_table := {}
+
+
+static func phosphors() -> Dictionary:
+	if _phosphor_table.is_empty():
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(PHOSPHOR_PATH))
+		if typeof(parsed) == TYPE_DICTIONARY:
+			_phosphor_table = parsed["phosphors"]
+	return _phosphor_table
 
 
 func apply_settings() -> void:
@@ -128,7 +129,7 @@ func apply_settings() -> void:
 	_generator_material.set_shader_parameter("ninth_column_repeat", profile["ninth_column"])
 	_output_material.set_shader_parameter("raster_size", Vector2(_raster_size))
 
-	var phosphor: Dictionary = _phosphors.get(phosphor_name, _phosphors.get("P39", {}))
+	var phosphor: Dictionary = phosphors().get(phosphor_name, phosphors().get("P39", {}))
 	if not phosphor.is_empty():
 		var rgb: Array = phosphor["linear_rgb"]
 		_output_material.set_shader_parameter("phosphor", emission_override if emission_override != Vector3.ZERO else Vector3(rgb[0], rgb[1], rgb[2]))
@@ -172,10 +173,6 @@ func _process(delta: float) -> void:
 
 
 func _upload_text() -> void:
-	var count := TextBuffer.COLUMNS * TextBuffer.ROWS
-	for index in range(count):
-		_cell_bytes[index * 2] = text_buffer.codes[index]
-		_cell_bytes[index * 2 + 1] = text_buffer.attributes[index]
-	_cell_image.set_data(TextBuffer.COLUMNS, TextBuffer.ROWS, false, Image.FORMAT_RG8, _cell_bytes)
-	_cell_texture.update(_cell_image)
+	_code_texture.update(Image.create_from_data(TextBuffer.COLUMNS, TextBuffer.ROWS, false, Image.FORMAT_R8, text_buffer.codes))
+	_attribute_texture.update(Image.create_from_data(TextBuffer.COLUMNS, TextBuffer.ROWS, false, Image.FORMAT_R8, text_buffer.attributes))
 	text_buffer.dirty = false

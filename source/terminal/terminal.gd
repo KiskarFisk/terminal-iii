@@ -87,6 +87,8 @@ func _process(_delta: float) -> void:
 	var mode := SubViewport.UPDATE_ALWAYS if live else SubViewport.UPDATE_DISABLED
 	for viewport: SubViewport in _viewports:
 		viewport.render_target_update_mode = mode
+	# Nothing to draw into a screen not rendering: the text is uploaded when it renders again.
+	_display.process_mode = Node.PROCESS_MODE_INHERIT if live else Node.PROCESS_MODE_DISABLED
 
 
 static func _box(size: Vector3, colour: Color, position: Vector3) -> MeshInstance3D:
@@ -172,8 +174,7 @@ func _build_model() -> void:
 
 
 static func phosphor_colour(phosphor: String) -> Color:
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(DisplayController.PHOSPHOR_PATH))
-	var rgb: Array = parsed["phosphors"][phosphor]["linear_rgb"]
+	var rgb: Array = DisplayController.phosphors()[phosphor]["linear_rgb"]
 	return Color(rgb[0], rgb[1], rgb[2]).linear_to_srgb()
 
 

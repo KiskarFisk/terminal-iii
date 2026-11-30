@@ -68,8 +68,12 @@ func clear_rows(first: int, last: int) -> void:
 func put(column: int, row: int, code: int, attribute: int) -> void:
 	if column < 0 or column >= COLUMNS or row < 0 or row >= ROWS:
 		return
-	codes[row * COLUMNS + column] = code
-	attributes[row * COLUMNS + column] = attribute
+	var index := row * COLUMNS + column
+	# Unchanged cells leave the buffer clean, so a screen not changing is not uploaded again.
+	if codes[index] == code and attributes[index] == attribute:
+		return
+	codes[index] = code
+	attributes[index] = attribute
 	dirty = true
 
 
