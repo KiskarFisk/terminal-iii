@@ -87,6 +87,8 @@ var completed_orders := 0
 var _next_order := 0.0
 ## File name -> the processing (steps) of each copy of it transmitted out of the building.
 var transmitted := {}
+## Terminals whose files have changed since generation, which the saved session keeps in full.
+var _dirty := {}
 
 
 func _init(building_plan: BuildingPlan, power_system: PowerSystem) -> void:
@@ -186,6 +188,7 @@ func steps_of(identifier: String, file: String) -> String:
 
 
 func _add_file(identifier: String, file: String, size: int, steps: String) -> void:
+	_dirty[identifier] = true
 	var files := _files(identifier)
 	files["names"].append(file)
 	files["sizes"].append(size)
@@ -193,6 +196,7 @@ func _add_file(identifier: String, file: String, size: int, steps: String) -> vo
 
 
 func _remove_file(identifier: String, file: String) -> void:
+	_dirty[identifier] = true
 	var files := _files(identifier)
 	var index: int = files["names"].find(file)
 	files["names"].remove_at(index)
@@ -396,6 +400,7 @@ func _process(delta: float) -> void:
 		if transfer.has("process"):
 			var index := names(transfer["to"]).find(transfer["file"])
 			_files(transfer["to"])["steps"][index] += transfer["process"]
+			_dirty[transfer["to"]] = true
 		elif transfer.get("transmit", false):
 			transmitted.get_or_add(transfer["file"], []).append(steps_of(transfer["from"], transfer["file"]))
 			_check_orders()
@@ -781,3 +786,46 @@ func _applications_command(say: Callable) -> String:
 	for identifier: String in programs:
 		say.call("%-6s %-8s %s" % [identifier, programs[identifier], plan.areas[terminals[identifier]["area"]]["designation"]])
 	return ""
+
+
+# --- The saved session ------------------------------------------------------------------------
+
+## What has changed since generation: the files of every terminal changed, transfers and jobs in
+## progress, work, released locks and where the disk packs are.
+func to_save() -> Dictionary:
+	var changed := {}
+	for identifier: String in _dirty:
+		changed[identifier] = _contents[identifier]
+	var released := locks.keys().filter(func(serial: int) -> bool: return locks[serial]["released"])
+	var where := {}
+	for pack: String in packs:
+		where[pack] = packs[pack]["location"]
+	return {"files": changed, "transfers": transfers.duplicate(true), "transfer_count": _transfer_count,
+		"play_time": play_time, "orders": orders.duplicate(true), "completed": completed_orders, "next_order": _next_order,
+		"transmitted": transmitted.duplicate(true), "released": released, "packs": where,
+		"inventory": inventory.items.duplicate() if inventory != null else []}
+
+
+func from_save(data: Dictionary) -> void:
+	for identifier: String in data["files"]:
+		if terminals.has(identifier):
+			_contents[identifier] = data["files"][identifier]
+			_dirty[identifier] = true
+	transfers.assign(data["transfers"])
+	_transfer_count = data["transfer_count"]
+	play_time = data["play_time"]
+	orders.assign(data["orders"])
+	completed_orders = data["completed"]
+	_next_order = data["next_order"]
+	transmitted = data["transmitted"]
+	for serial: int in data["released"]:
+		if locks.has(serial) and not locks[serial]["released"]:
+			locks[serial]["released"] = true
+			lock_released.emit(locks[serial])
+	for pack: String in data["packs"]:
+		if packs.has(pack):
+			packs[pack]["location"] = data["packs"][pack]
+	if inventory != null:
+		for item: String in data["inventory"]:
+			if item != "":
+				inventory.add(item)

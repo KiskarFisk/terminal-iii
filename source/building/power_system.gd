@@ -53,7 +53,7 @@ func _init(building_plan: BuildingPlan) -> void:
 	name = "PowerSystem"
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([plan.seed_value, "power"])
-	var cell_area := pow(AreaLayout.new().cell_size, 2.0)
+	var cell_area := pow(AreaLayout.CELL_SIZE, 2.0)
 	var total := 0.0
 	for area in plan.areas:
 		if area["kind"] == "plant_room":
@@ -295,7 +295,8 @@ func feeder_name(id: int) -> String:
 	return "PLANT ROOM" if feeder[id] < 0 else plan.areas[feeder[id]]["designation"]
 
 
-## The chains as an indented tree from each battery room, each area's state and load; or, given an
+## The chains as an indented tree from each battery room, each area's state and the load it draws
+## when live (shown whether or not it is, so the player can plan what to switch); or, given an
 ## area's designation, its chain from the battery room down to it.
 func _circuits_command(interpreter: RefCounted, arguments: Array[String]) -> String:
 	if not arguments.is_empty():
@@ -312,7 +313,7 @@ func _circuits_command(interpreter: RefCounted, arguments: Array[String]) -> Str
 		for depth in chain.size():
 			interpreter.say(_circuit_line(chain[depth], depth + 1))
 		return ""
-	interpreter.say("CIRCUIT                     STATE      LOAD")
+	interpreter.say("CIRCUIT                     STATE        LOAD")
 	for room in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room"):
 		var stack: Array = [[room["id"], 0]]
 		while not stack.is_empty():
@@ -328,4 +329,20 @@ func _circuits_command(interpreter: RefCounted, arguments: Array[String]) -> Str
 func _circuit_line(id: int, depth: int) -> String:
 	var state := "LIVE" if live(id) else ("OPEN" if not closed[id] else "NO SUPPLY")
 	var indented: String = ("  ".repeat(depth) + plan.areas[id]["designation"]).left(27)
-	return "%-27s %-9s %5s" % [indented, state, "%d KW" % load[id] if live(id) else "-"]
+	return "%-27s %-9s %7s" % [indented, state, "%d KW" % load[id]]
+
+
+## What has changed since generation, for the saved session.
+func to_save() -> Dictionary:
+	return {"closed": closed.duplicate(), "units": units.duplicate(true), "unlimited": unlimited}
+
+
+func from_save(data: Dictionary) -> void:
+	for id: int in data["closed"]:
+		if closed.has(id):
+			closed[id] = data["closed"][id]
+	for saved: Dictionary in data["units"]:
+		var target := unit(saved["number"])
+		if not target.is_empty():
+			target.merge(saved, true)
+	unlimited = data["unlimited"]

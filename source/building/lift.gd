@@ -283,3 +283,18 @@ func _add_part(body: Node3D, size: Vector3, centre: Vector3, colour: Color) -> A
 	shape.position = centre
 	body.add_child(shape)
 	return [shape, mesh]
+
+
+## The car's height, for the saved session. It resumes at the nearest stop, its doors shut, so it is
+## never left between floors.
+func to_save() -> float:
+	return car_y
+
+
+func from_save(height: float) -> void:
+	var nearest := stops[0]
+	for level in stops:
+		if absf(level * BuildingPlan.STOREY_HEIGHT - height) < absf(nearest * BuildingPlan.STOREY_HEIGHT - height):
+			nearest = level
+	car_y = nearest * BuildingPlan.STOREY_HEIGHT
+	_apply()
