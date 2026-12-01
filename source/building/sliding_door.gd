@@ -16,6 +16,8 @@ const MOTION_SECONDS := 0.9
 ## The door stays open at least this long, then closes when the player is this far from it.
 const HOLD_SECONDS := 2.0
 const CLEARANCE := 1.4
+## How far a door's unseen shadow caster reaches past it, each way, in width, height and thickness.
+const SHADOW_MARGIN := Vector3(0.3, 0.3, 0.15)
 ## Distance from the door to the wall face on either side: each area keeps its own wall, a cell thick.
 const WALL_FACE := 1.25
 
@@ -51,6 +53,9 @@ func _ready() -> void:
 	var instance := MeshInstance3D.new()
 	instance.mesh = mesh
 	_panel.add_child(instance)
+	# Unseen, a larger and thicker block casting the panel's shadow, running into the walls, floor and
+	# lintel: the panel's own edges are too thin to stop light slipping round them.
+	_panel.add_child(shadow_caster(PANEL_SIZE + SHADOW_MARGIN))
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = PANEL_SIZE
@@ -136,3 +141,13 @@ func _slide(offset: float) -> void:
 		_motion.kill()
 	_motion = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_motion.tween_property(_panel, "position:x", offset, MOTION_SECONDS)
+
+
+## A box seen by the lights only: it casts a shadow and is never drawn.
+static func shadow_caster(size: Vector3) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var caster := MeshInstance3D.new()
+	caster.mesh = mesh
+	caster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	return caster

@@ -1951,10 +1951,8 @@ func _furnish_climate_plant(frame: Dictionary) -> void:
 			across += CHILLER_PITCH
 
 	# The environmental terminal, in the booth against a wall with no doorway before it.
-	var lines := ["GAS DETECTION", "ALL AREAS NORMAL: CO2 0.04 PERCENT", "", "AIR HANDLING"]
-	for number in units:
-		lines.append("UNIT %d  RUNNING" % number)
-	lines.append_array(["", "PURGE", "NONE IN PROGRESS", "", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""])
+	var lines := ["GAS DETECTION", "ALL AREAS NORMAL: CO2 0.04 PERCENT", "", "PURGE", "NONE IN PROGRESS", "",
+		"AIR REPORTS THE AIR HANDLING UNITS, TEMPERATURES EACH AREA.", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""]
 	var booth_middle := (CLIMATE_BOOTH.y * 0.5 + 1.0) * s
 	for place in [[point.call(s + 0.45, booth_middle), direction.call(1.0, 0.0)],
 			[point.call(3.5 * s, s + 0.45), direction.call(0.0, 1.0)],
@@ -2311,8 +2309,13 @@ func _furnish_index_room() -> void:
 			_lamp(row - 0.406, across - 0.12, 1.4, _facing(-1.0, 0.0), LAMP_AMBER, true, true)
 	_label((equipment[0] + equipment[1]) * 0.5, s + 0.035, 2.1, _facing(0.0, 1.0), "INDEX SYSTEM", 0.08, PLATE, BOARD, true)
 	var spines := [Color(0.35, 0.1, 0.08), Color(0.1, 0.2, 0.35), Color(0.15, 0.3, 0.15), Color(0.4, 0.35, 0.2)]
+	var bay_placed := false
 	for wall in [[s, 1.0], [across_end, -1.0]]:
-		for run in _wall_runs(reading, wall[0], wall[1], 0.35):
+		for run: Array in _wall_runs(reading, wall[0], wall[1], 0.35):
+			if not bay_placed and run[1] - run[0] >= LEDGER_BAY + 1.2:
+				_ledger_bay(run[0], wall[0], wall[1])
+				bay_placed = true
+				run = [run[0] + LEDGER_BAY + 0.2, run[1]]
 			_shelving(run, wall[0], wall[1], 0.35, 2.1, 5, Vector3(0.06, 0.3, 0.25), 0.07, spines, Color(0.3, 0.25, 0.18))
 	var table: float = (reading[0] + reading[1]) * 0.5
 	if _floor_free(table - 1.6, table + 1.6, mid - 1.2, mid + 1.2):
@@ -2332,6 +2335,29 @@ func _furnish_index_room() -> void:
 	_sound("hum", true, -26.0)
 
 
+## The bay of the current edition of the index ledgers (docs/area_design.md section 11.2): a low
+## case of one shelf at reading height, its volumes standing on it ("ledger_volume" props, by
+## number from 0, each facing out), and a board above for their ranges ("ledger_board").
+const LEDGER_VOLUMES := 8
+const LEDGER_BAY := 1.6
+const LEDGER_SPINE := Vector3(0.12, 0.34, 0.26)
+
+
+func _ledger_bay(start: float, wall_across: float, inward: float) -> void:
+	var depth := 0.35
+	_put(start + LEDGER_BAY * 0.5, wall_across + inward * depth * 0.5, 0.0, LEDGER_BAY, 1.1, depth, Color(0.3, 0.25, 0.18))
+	var facing := _facing(0.0, inward)
+	var pitch := LEDGER_BAY / (LEDGER_VOLUMES + 1)
+	# Numbered from the left as one faces the shelf.
+	var rightward := (-facing).cross(Vector3.UP).dot(_facing(1.0, 0.0)) > 0.0
+	for volume in LEDGER_VOLUMES:
+		var along := start + pitch * ((volume + 1) if rightward else (LEDGER_VOLUMES - volume))
+		props.append({"kind": "ledger_volume", "volume": volume, "yaw": _yaw(facing),
+			"position": _at(along, wall_across + inward * (depth - LEDGER_SPINE.z * 0.5 - 0.02), 1.1)})
+		_label(along, wall_across + inward * (depth + 0.005), 1.02, facing, str(volume + 1), 0.04)
+	props.append({"kind": "ledger_board", "position": _at(start + LEDGER_BAY * 0.5, wall_across + inward * 0.04, 1.85), "yaw": _yaw(facing)})
+
+
 # --- Cable vault and distribution frames (section 12) ----------------------
 #
 # The cable vault, where trays from three walls converge over two cable pits; the frame room,
@@ -2346,6 +2372,18 @@ static func generate_cable_vault(seed_value: int, area_size: Vector2i, wanted: A
 	layout.ceiling_tile_size = 0.0
 	layout._furnish_cable_vault()
 	return layout
+
+
+## The terminal blocks of the distribution frames (docs/area_design.md section 12.2), in order:
+## {"position" (centre of the block's face), "yaw" (facing out)}. Each frame face is a row:
+## {"first", "count" (its slots), "yaw", "plate" and "plate_yaw" (where its plate hangs, at the
+## row's end), "face" (centre of the face) and "length"}. The building gives the blocks their
+## lines (Lines).
+var frame_slots: Array[Dictionary] = []
+var frame_rows: Array[Dictionary] = []
+const FRAME_BLOCK := Vector3(0.1, 0.05, 0.04)
+const FRAME_LEVELS := 8
+const FRAME_PER_LEVEL := 8
 
 
 func _furnish_cable_vault() -> void:
@@ -2367,28 +2405,37 @@ func _furnish_cable_vault() -> void:
 	_put((vault[0] + middle) * 0.5, mid, tray_height + 0.06, middle - vault[0], 0.06, 0.4, cable)
 	_put(middle, mid, tray_height, 0.5, 0.06, across_end - s, tray)
 	_put(middle, mid, tray_height + 0.06, 0.4, 0.06, across_end - s - 0.2, cable)
-	var blocks := _group(0.1, 0.05, 0.04, Color(0.85, 0.84, 0.78))
-	var jumpers := [_group(1.0, 0.008, 0.008, Color(0.7, 0.15, 0.1)), _group(1.0, 0.008, 0.008, Color(0.9, 0.9, 0.88))]
-	var row := 0
+	var blocks := _group(FRAME_BLOCK.x, FRAME_BLOCK.y, FRAME_BLOCK.z, Color(0.85, 0.84, 0.78))
 	for across in _spread(s + 1.0, across_end - 1.0, 1.8):
-		var first := -1.0
+		var sections := []
 		var along: float = frame_room[0] + 1.0
 		while along + 1.0 <= frame_room[1] - 1.0:
 			if _floor_free(along, along + 1.0, across - 0.2, across + 0.2):
-				first = along if first < 0.0 else first
+				sections.append(along)
 				_put(along + 0.5, across, 0.0, 1.0, 2.4, 0.3, Color(0.25, 0.26, 0.27))
-				for side in [-1.0, 1.0]:
-					for level in 8:
-						for k in 8:
-							_place(blocks, along + 0.0625 + k * 0.125, across + side * 0.17, 0.5 + level * 0.22)
-					for j in 3:
-						_place(jumpers[j % 2], along + 0.5, across + side * 0.195, 0.6 + _rng.randf() * 1.5)
-					for k in 4:
-						_lamp(along + 0.2 + k * 0.2, across + side * 0.156, 2.3, _facing(0.0, side), LAMP_GREEN, false)
 			along += 1.0
-		if first >= 0.0:
-			row += 1
-			_label(first - 0.01, across, 2.1, _facing(-1.0, 0.0), "FRAME %s" % char(64 + row), 0.05)
+		if sections.is_empty():
+			continue
+		# Each face of the frame is a row of blocks, read section by section from the left as one
+		# faces it, each section from its top level down and from the left.
+		for side in [-1.0, 1.0]:
+			var facing := _facing(0.0, side)
+			var rightward := (-facing).cross(Vector3.UP).dot(_facing(1.0, 0.0)) > 0.0
+			var order: Array = sections if rightward else sections.duplicate()
+			if not rightward:
+				order.reverse()
+			var first := frame_slots.size()
+			for section: float in order:
+				for level in range(FRAME_LEVELS - 1, -1, -1):
+					for k in FRAME_PER_LEVEL:
+						var at: float = section + 0.0625 + (k if rightward else FRAME_PER_LEVEL - 1 - k) * 0.125
+						_place(blocks, at, across + side * 0.17, 0.5 + level * 0.22)
+						frame_slots.append({"position": _at(at, across + side * (0.17 + FRAME_BLOCK.z * 0.5), 0.5 + level * 0.22), "yaw": _yaw(facing)})
+			var start: float = sections.front()
+			var end: float = sections.back() + 1.0
+			frame_rows.append({"first": first, "count": frame_slots.size() - first, "yaw": _yaw(facing),
+				"plate": _at(start - 0.02, across + side * 0.08, 2.15), "plate_yaw": _yaw(_facing(-1.0, 0.0)),
+				"face": _at((start + end) * 0.5, across + side * 0.2, 1.3), "length": end - start})
 	_fixture_grid(0.55)
 	_sound("hum", true, -18.0)
 

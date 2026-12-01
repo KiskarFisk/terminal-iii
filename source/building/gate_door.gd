@@ -46,6 +46,8 @@ func _ready() -> void:
 		var leaf := AnimatableBody3D.new()
 		var width := OPENING_WIDTH * 0.5 + OVERRUN
 		leaf.add_child(_box(Vector3(width, OPENING_HEIGHT, LEAF_THICKNESS), STEEL))
+		# Unseen, a larger shadow caster running into the walls, floor and lintel (as SlidingDoor's).
+		leaf.add_child(SlidingDoor.shadow_caster(Vector3(width, OPENING_HEIGHT, LEAF_THICKNESS) + SlidingDoor.SHADOW_MARGIN))
 		# A hazard band across each face, at hip height.
 		for face in [-1.0, 1.0]:
 			var band := _box(Vector3(width, 0.25, 0.01), AreaLayout.HAZARD_YELLOW)

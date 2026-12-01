@@ -28,6 +28,9 @@ static func build(layout: AreaLayout, surfaces: Array = []) -> Area:
 	var mesh := _build_mesh(layout, surfaces if not surfaces.is_empty() else mesh_surfaces(layout))
 	var mesh_instance := MeshInstance3D.new()
 	mesh_instance.mesh = mesh
+	# The surfaces are one-sided, facing into the area: cast from both faces, or a light beyond a wall
+	# (in the next area) shines through it.
+	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 	area.add_child(mesh_instance)
 
 	var body := StaticBody3D.new()
@@ -439,6 +442,26 @@ static func _add_breaker_box(area: Area, beside_exit: Dictionary) -> void:
 	area.supply_lamp.emission_energy_multiplier = 0.0
 	for label in [["ON", 0.18], ["OVERLOAD", 0.12], ["SUPPLY", 0.06]]:
 		breaker_label(breaker_box, label[0], Vector3(0.03, label[1], -0.061), 0.012)
+	# A dial thermometer for the area beneath the lamps: a pale face, a red mark at the trip point, a
+	# needle turning with the temperature (Area.show_temperature).
+	var dial := _box(Vector3(0.08, 0.08, 0.01), Color(0.88, 0.87, 0.82))
+	dial.position = Vector3(-0.12, -0.15, -0.065)
+	breaker_box.add_child(dial)
+	var mark := Node3D.new()
+	mark.position = Vector3(-0.12, -0.15, -0.071)
+	mark.rotation.z = -Area.dial_angle(ClimateSystem.TRIP)
+	var red := _box(Vector3(0.005, 0.014, 0.002), Color(0.8, 0.1, 0.05))
+	red.position.y = 0.028
+	mark.add_child(red)
+	breaker_box.add_child(mark)
+	var needle := Node3D.new()
+	needle.position = Vector3(-0.12, -0.15, -0.072)
+	var pointer := _box(Vector3(0.004, 0.032, 0.002), Color(0.05, 0.05, 0.05))
+	pointer.position.y = 0.014
+	needle.add_child(pointer)
+	breaker_box.add_child(needle)
+	area.thermometer = needle
+	breaker_label(breaker_box, "TEMP", Vector3(-0.12, -0.205, -0.066), 0.01)
 	area.breaker_box = breaker_box
 	area.breaker_sound = AudioStreamPlayer3D.new()
 	area.breaker_sound.stream = _clunk_stream()
@@ -482,6 +505,15 @@ static func _add_props(area: Area, layout: AreaLayout) -> void:
 		node.rotation.y = prop["yaw"]
 		area.add_child(node)
 		match prop["kind"]:
+			"ledger_volume":
+				# A bound volume of the index, read with E (the building gives it its reading).
+				var spine := AreaLayout.LEDGER_SPINE
+				var volume := _static_box(Vector3(spine.x, spine.y, spine.z), Color(0.12, 0.2, 0.14), Vector3(0.0, spine.y * 0.5, 0.0))
+				volume.set_meta("ledger_volume", prop["volume"])
+				node.add_child(volume)
+				area.ledger_volumes.append(volume)
+			"ledger_board":
+				area.ledger_board = node
 			"dead_console":
 				# A terminal casing whose screen is dark glass: the control room's other consoles are dead.
 				Terminal.add_casing(node)
@@ -664,7 +696,8 @@ static func _add_air_handling_unit(area: Area, node: Node3D, prop: Dictionary) -
 	var riser := _box(Vector3(1.4, rise, 1.4), Color(0.6, 0.62, 0.62))
 	riser.position = Vector3(0.0, top + rise * 0.5, -size.z * 0.5 + 0.9)
 	node.add_child(riser)
-	area.sounds.append(_add_sound(node, _fan_stream(), 6.0, 45.0, -6.0, prop["number"] * 0.53))
+	# Its fans drone while the unit runs (ClimateSystem), not merely while the plant has power.
+	area.air_units[prop["number"]] = _add_sound(node, _fan_stream(), 6.0, 45.0, -6.0, prop["number"] * 0.53)
 
 
 ## A chiller with fans on its top and chilled-water pipes rising to the ceiling, and its pump

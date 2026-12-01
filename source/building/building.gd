@@ -21,6 +21,8 @@ var player: Node3D
 var power: PowerSystem
 ## The archive's files and the transfers between terminals (design specification section 2.2).
 var archive: Archive
+## Temperatures, air handling and chillers (docs/area_design.md section 9.1.1).
+var climate: ClimateSystem
 ## Floor strips: "id:level" -> segments to paint (see FloorStrips).
 var strips := {}
 ## "id:level" -> Area node, for the areas built at present.
@@ -32,8 +34,13 @@ var doors := {}
 var inner_doors := {}
 ## The lifts of every core, and the goods lifts.
 var lifts: Array[Lift] = []
+## The view a volume of the index ledgers opens in (set by main).
+var ledger: LedgerView
+## Index rooms built whose ledger board waits for the ledgers to be printed.
+var _unlettered: Array[Area] = []
 
 var _since_update := 0.0
+var _since_climate := 0.0
 ## Layouts being generated on worker threads while the player walks: "id:level" ->
 ## {"task": WorkerThreadPool task, "area", "level", "result": {"layout"}}. The layout is plain data,
 ## safe to make off the main thread; the nodes are built on the main thread, one area a frame.
@@ -49,6 +56,11 @@ func _init(building_plan: BuildingPlan) -> void:
 	archive = Archive.new(plan, power)
 	add_child(archive)
 	archive.lock_released.connect(_on_lock_released)
+	climate = ClimateSystem.new(plan, power)
+	add_child(climate)
+	archive.overheated = func(id: int) -> bool: return climate.tripped.has(id)
+	climate.changed.connect(_show_climate)
+	climate.warned.connect(_warn)
 	strips = FloorStrips.compute(plan)
 	AreaBuilder.prepare()
 
@@ -129,6 +141,15 @@ func _show_lifts() -> void:
 
 func _process(delta: float) -> void:
 	_since_update += delta
+	_since_climate += delta
+	if _since_climate >= 1.0:
+		_since_climate = 0.0
+		_show_climate()
+	if not _unlettered.is_empty() and archive.ledger_ready():
+		for node in _unlettered:
+			if is_instance_valid(node):
+				_letter_board(node)
+		_unlettered.clear()
 	if _since_update >= UPDATE_INTERVAL:
 		_update(true)
 	# One area a frame, so areas coming into range together do not stall a single frame.
@@ -209,6 +230,8 @@ func _build(area: Dictionary, level: int, layout: AreaLayout = null, surfaces: A
 			archive.attach_terminal(terminal, applications.pop_front())
 		if terminal.designation == "POWER TERMINAL":
 			power.attach_terminal(terminal, id)
+		if terminal.designation == "ENVIRONMENTAL TERMINAL":
+			climate.attach_terminal(terminal, id)
 	if node.storage_pool != null:
 		node.storage_pool.player = player
 		node.storage_pool.archive = archive
@@ -223,9 +246,26 @@ func _build(area: Dictionary, level: int, layout: AreaLayout = null, surfaces: A
 			node.add_child(pickup)
 	for number: int in archive.unit_serials:
 		node.label_unit(number, archive.unit_serials[number])
+	if not layout.frame_slots.is_empty():
+		var frame := FrameView.new()
+		frame.archive = archive
+		frame.vault = id
+		frame.slots = layout.frame_slots
+		frame.rows = layout.frame_rows
+		node.add_child(frame)
+	if not node.ledger_volumes.is_empty():
+		archive.print_ledger()
+		for volume in node.ledger_volumes:
+			var number: int = volume.get_meta("ledger_volume")
+			volume.set_meta("press", func() -> void: ledger.open(number))
+		if archive.ledger_ready():
+			_letter_board(node)
+		else:
+			_unlettered.append(node)
 	_paint_strips(node, strips.get(_key(area, level), []))
 	built[_key(area, level)] = node
 	_show_power(circuit, node)
+	_show_climate_in(id, node)
 
 
 func _free(key: String) -> void:
@@ -246,6 +286,7 @@ func _refresh_power() -> void:
 		_show_power(power.circuit(int(key.get_slice(":", 0)), int(key.get_slice(":", 1))), built[key])
 	for lift in lifts:
 		lift.check_supply()
+	_show_climate()
 
 
 func _show_power(id: int, node: Area) -> void:
@@ -345,3 +386,39 @@ func _paint_strips(node: Area, segments: Array) -> void:
 	instance.multimesh = multimesh
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.add_child(instance)
+
+
+## The board above the index ledgers: the edition, and each volume's range.
+func _letter_board(node: Area) -> void:
+	var lines := ["INDEX LEDGERS - CURRENT EDITION", ""]
+	for volume in Archive.LEDGER_VOLUMES:
+		lines.append("%d  %s" % [volume + 1, archive.ledger_range(volume)])
+	var board := Sign.make("\n".join(lines), 0.035, Color(0.08, 0.08, 0.08), Color(0.86, 0.85, 0.8))
+	board.position.z = 0.01
+	node.ledger_board.add_child(board)
+
+
+## Shows the climate in every area built: its dial, its equipment tripped or working, and in a
+## climate plant, which units' fans turn.
+func _show_climate() -> void:
+	for key: String in built:
+		_show_climate_in(int(key.get_slice(":", 0)), built[key])
+
+
+func _show_climate_in(id: int, node: Area) -> void:
+	node.show_temperature(climate.temperature.get(id, ClimateSystem.AMBIENT))
+	node.set_overheated(climate.tripped.has(id))
+	if climate.units.has(id):
+		var running := {}
+		for i in climate.units[id].size():
+			running[climate.units[id][i]["number"]] = climate.fans_running(id, i)
+		node.show_air_units(running)
+
+
+## An area grown hot: each of its terminals prints the warning.
+func _warn(id: int, celsius: float) -> void:
+	for key: String in built:
+		if int(key.get_slice(":", 0)) == id:
+			for terminal in built[key].terminals:
+				if terminal.powered:
+					terminal.console.print_line("THERMAL WARNING: ROOM AT %d C." % roundi(celsius))

@@ -50,7 +50,7 @@ func _input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
 	if not is_up:
-		if event.physical_keycode == KEY_TAB and player != null and not player.input_blocked:
+		if event.physical_keycode == KEY_TAB and player != null and not player.held_except(["ledger"]):
 			set_up(true)
 			get_viewport().set_input_as_handled()
 		return
@@ -70,7 +70,7 @@ func set_up(up: bool) -> void:
 	is_up = up
 	_pad.visible = up
 	if player != null:
-		player.input_blocked = up
+		player.hold("notepad", up)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if up else Input.MOUSE_MODE_CAPTURED
 	if up:
 		_text.grab_focus()

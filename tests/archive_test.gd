@@ -11,8 +11,43 @@ func _init() -> void:
 	await process_frame
 	for seed_value in range(3):
 		_verify_seed(seed_value)
+	await _verify_ledger()
 	print("ARCHIVE TEST: %s" % ("PASSED" if failures == 0 else "FAILED (%d)" % failures))
 	quit(failures)
+
+
+## The index ledgers: every series held at the start, on its one terminal with its count, the lock
+## files among them, in order; as printed, not as moved since; split into the volumes, each read
+## from a contents page.
+func _verify_ledger() -> void:
+	var plan := BuildingPlan.generate(0)
+	var archive := Archive.new(plan, PowerSystem.new(plan))
+	var storage: String = archive.terminals.keys().filter(func(id: String) -> bool: return archive.terminals[id]["storage"])[0]
+	var first: String = archive.names(storage)[0]
+	var series := first.substr(0, first.rfind("."))
+	var count := Array(archive.names(storage)).filter(func(n: String) -> bool: return n.begins_with(series + ".")).size()
+	# Moved before the ledger is printed: it is still printed where it began.
+	var elsewhere: String = archive.terminals.keys().filter(func(id: String) -> bool: return archive.terminals[id]["storage"])[1]
+	archive._remove_file(storage, first)
+	archive._add_file(elsewhere, first, 1024, "")
+	archive.print_ledger()
+	while not archive.ledger_ready():
+		await process_frame
+	var ledger := archive.ledger
+	_verify(ledger.any(func(l: Array) -> bool: return l == [series, storage, count]), "ledger lists %s on %s, %d files, as at the start" % [series, storage, count])
+	var sorted := true
+	for i in range(1, ledger.size()):
+		sorted = sorted and ledger[i - 1][0] <= ledger[i][0]
+	_verify(sorted, "ledger in alphabetical order")
+	_verify(ledger.any(func(l: Array) -> bool: return str(l[0]).contains(".S") and archive.locks.has(str(l[0]).get_slice(".", 1).trim_prefix("S").to_int())), "lock files listed")
+	var total := 0
+	for volume in Archive.LEDGER_VOLUMES:
+		var lines := archive.ledger_volume(volume)
+		total += lines.size()
+		var pages := LedgerView.pages_of(lines, volume)
+		_verify(pages[0][0] == "CONTENTS" and pages.size() - 1 == ceili(lines.size() / float(Archive.LEDGER_LINES)), "volume %d has its contents page and pages" % (volume + 1))
+	_verify(total == ledger.size(), "every line in a volume")
+	archive.free()
 
 
 func _verify_seed(seed_value: int) -> void:

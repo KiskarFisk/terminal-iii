@@ -22,6 +22,8 @@ const OTHER_FILL := Vector2(0.0, 0.3)
 const NETWORK_RATE := 5 * KB
 ## A transfer between a terminal and a disk pack mounted at it runs at the drive's rate.
 const DISK_RATE := 500 * KB
+## A physical line patched at the frames: 230.4 kbit/s wideband (design specification section 2.2.4).
+const LINE_RATE := 26 * KB
 const PACK_CAPACITY := 100 * MB
 ## Decryption at the duplication station is slow: bytes per second.
 const DECRYPT_RATE := 250
@@ -135,6 +137,7 @@ func _init(building_plan: BuildingPlan, power_system: PowerSystem) -> void:
 	_add_text_files()
 	_add_packs()
 	_add_application_terminals()
+	lines = Lines.new(plan, terminals)
 	# The first work order is waiting when the game begins; the rest arrive every ORDER_INTERVAL.
 	_new_order()
 	_next_order = ORDER_INTERVAL
@@ -209,10 +212,10 @@ func _add_packs() -> void:
 
 
 ## The identifier of the terminal in an area of one of the kinds with a terminal: its prefix, and
-## the area's number where there are several of its kind.
+## the area's number in its sector, with the sector's letter (TRANSA2), where it has one.
 static func identifier_for(area: Dictionary) -> String:
 	var number: String = area["designation"].get_slice(" ", area["designation"].get_slice_count(" ") - 1)
-	return TERMINAL_PREFIX[area["kind"]] + (number if number.is_valid_int() else "")
+	return TERMINAL_PREFIX[area["kind"]] + (number if number.right(-1).is_valid_int() else "")
 
 
 func names(identifier: String) -> PackedStringArray:
@@ -257,11 +260,90 @@ func _remove_file(identifier: String, file: String) -> void:
 	files["steps"].remove_at(index)
 
 
+# --- Index ledgers (docs/area_design.md section 11.2) ------------------------
+#
+# The printed index: every series held when the session began (a file's name without its last
+# qualifier), with the one terminal holding it and its number of files, in alphabetical order,
+# bound in LEDGER_VOLUMES volumes. Printed from the files as generated, not as they are now, so a
+# file moved since is still listed where it was. Printed once, on a worker thread, when the index
+# room is first built: it reads every terminal's files, about a second's work.
+
+const LEDGER_VOLUMES := AreaLayout.LEDGER_VOLUMES
+const LEDGER_LINES := 40
+
+## [[series, terminal, files], ...] once printed.
+var ledger: Array = []
+var _ledger_task := -1
+## Whether the task has been waited for, as every task must be once.
+var _ledger_done := false
+
+
+## Starts printing the ledgers, if not begun. What the worker reads is copied here first.
+func print_ledger() -> void:
+	if _ledger_task >= 0:
+		return
+	var sources := []
+	for identifier: String in terminals:
+		var entry: Dictionary = terminals[identifier]
+		if entry.get("pack", false):
+			continue
+		var planted := []
+		for file: Array in _planted.get(identifier, []):
+			planted.append(file[0])
+		sources.append([identifier, hash([plan.seed_value, identifier]), entry["capacity"], _fill_range(entry), entry["serial"], planted])
+	_ledger_task = WorkerThreadPool.add_task(func() -> void: ledger = _printed(sources))
+
+
+static func _printed(sources: Array) -> Array:
+	var lines := []
+	for source: Array in sources:
+		var names: Array = Array(ArchiveNames.fill(source[1], source[2], source[3], source[4])["names"]) + source[5]
+		var counts := {}
+		for name: String in names:
+			var series := name.substr(0, name.rfind("."))
+			counts[series] = counts.get(series, 0) + 1
+		for series: String in counts:
+			lines.append([series, source[0], counts[series]])
+	lines.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	return lines
+
+
+func ledger_ready() -> bool:
+	if not _ledger_done and _ledger_task >= 0 and WorkerThreadPool.is_task_completed(_ledger_task):
+		WorkerThreadPool.wait_for_task_completion(_ledger_task)
+		_ledger_done = true
+	return _ledger_done
+
+
+## The lines of one volume (from 0), the ledger split evenly between the volumes.
+func ledger_volume(volume: int) -> Array:
+	var per := ceili(ledger.size() / float(LEDGER_VOLUMES))
+	return ledger.slice(volume * per, (volume + 1) * per)
+
+
+## A volume's range, as on the board above the shelf: its first and last series, by their first
+## two qualifiers (COURT.CIRC28 - FIN.ARGUSMAR).
+func ledger_range(volume: int) -> String:
+	var lines := ledger_volume(volume)
+	if lines.is_empty():
+		return ""
+	var short := func(series: String) -> String: return ".".join(series.split(".").slice(0, 2))
+	return "%s - %s" % [short.call(lines.front()[0]), short.call(lines.back()[0])]
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _ledger_task >= 0 and not _ledger_done:
+		WorkerThreadPool.wait_for_task_completion(_ledger_task)
+
+
+func _fill_range(entry: Dictionary) -> Vector2:
+	return Vector2.ZERO if entry.get("pack", false) else (STORAGE_FILL if entry["storage"] else OTHER_FILL)
+
+
 func _files(identifier: String) -> Dictionary:
 	if not _contents.has(identifier):
 		var entry: Dictionary = terminals[identifier]
-		var fill := Vector2.ZERO if entry.get("pack", false) else (STORAGE_FILL if entry["storage"] else OTHER_FILL)
-		_contents[identifier] = ArchiveNames.fill(hash([plan.seed_value, identifier]), entry["capacity"], fill, entry["serial"])
+		_contents[identifier] = ArchiveNames.fill(hash([plan.seed_value, identifier]), entry["capacity"], _fill_range(entry), entry["serial"])
 		var steps := PackedStringArray()
 		steps.resize(_contents[identifier]["names"].size())
 		_contents[identifier]["steps"] = steps
@@ -283,6 +365,24 @@ func host(identifier: String) -> String:
 	return location if terminals.has(location) else ""
 
 
+## The physical lines and the jumpers at the frames (docs/area_design.md section 12.2).
+var lines: Lines
+
+
+## Whether an area's equipment is shut down on thermal protection (set by the building, from the
+## climate; unset, never).
+var overheated := Callable()
+
+
+func _overheated(area: int) -> bool:
+	return overheated.is_valid() and overheated.call(area)
+
+
+## Whether an area's equipment works: powered, and not shut down by heat.
+func _working(area: int) -> bool:
+	return power.live(area) and not _overheated(area)
+
+
 ## Whether the network reaches a terminal: its area and the transmission room serving it are live.
 func reachable(identifier: String) -> bool:
 	return unreachable(identifier) == ""
@@ -297,8 +397,12 @@ func unreachable(identifier: String) -> String:
 	var area: int = terminals[identifier]["area"]
 	if not power.live(area):
 		return "TERMINAL %s NOT RESPONDING." % identifier
+	if _overheated(area):
+		return "TERMINAL %s SHUT DOWN: OVERHEATED." % identifier
 	if not power.live(_serving[area]):
 		return "NO NETWORK TO %s: %s HAS NO POWER." % [identifier, plan.areas[_serving[area]]["designation"]]
+	if _overheated(_serving[area]):
+		return "NO NETWORK TO %s: %s OVERHEATED." % [identifier, plan.areas[_serving[area]]["designation"]]
 	return ""
 
 
@@ -312,15 +416,34 @@ func start_transfer(file: String, from: String, to: String, move: bool) -> Strin
 	# Between a terminal and a pack mounted at it the transfer is local, at the drive's rate, and
 	# needs only that terminal's power; otherwise it crosses the network.
 	var local := host(from) != "" and host(from) == host(to)
+	# Two terminals patched end to end, the route powered: over the line instead.
+	if not local and lines.connected(from, to) and line_fault(from, to) == "":
+		var line_size := size_of(from, file)
+		var refused := _transfer_refused(file, from, to, line_size)
+		if refused != "":
+			return refused
+		_begin({"file": file, "size": line_size, "from": from, "to": to, "move": move, "local": false, "steps": steps_of(from, file),
+			"rate": LINE_RATE, "host": "", "line": true, "route": lines.route(from, to)})
+		return ""
 	for identifier in [from, to]:
 		var error := unreachable(identifier)
 		if local and is_pack(identifier):
 			continue
-		if local and not power.live(terminals[identifier]["area"]):
+		if local and not _working(terminals[identifier]["area"]):
 			return "TERMINAL %s NOT RESPONDING." % identifier
 		if not local and error != "":
 			return error
 	var size := size_of(from, file)
+	var refused := _transfer_refused(file, from, to, size)
+	if refused != "":
+		return refused
+	_begin({"file": file, "size": size, "from": from, "to": to, "move": move, "local": local, "steps": steps_of(from, file),
+		"rate": DISK_RATE if local else NETWORK_RATE, "host": host(from) if local else ""})
+	return ""
+
+
+## Why a file cannot be sent from one terminal to another, whatever the path, or "".
+func _transfer_refused(file: String, from: String, to: String, size: int) -> String:
 	if size < 0:
 		return "FILE NOT FOUND ON %s: %s." % [from, file]
 	if transfers.any(func(t: Dictionary) -> bool: return t["file"] == file and t["from"] == from):
@@ -329,8 +452,21 @@ func start_transfer(file: String, from: String, to: String, move: bool) -> Strin
 		return "FILE ALREADY EXISTS ON %s: %s." % [to, file]
 	if used(to) + size > terminals[to]["capacity"]:
 		return "INSUFFICIENT SPACE ON %s: %s NEEDED, %s FREE." % [to, format_size(size), format_size(terminals[to]["capacity"] - used(to))]
-	_begin({"file": file, "size": size, "from": from, "to": to, "move": move, "local": local, "steps": steps_of(from, file),
-		"rate": DISK_RATE if local else NETWORK_RATE, "host": host(from) if local else ""})
+	return ""
+
+
+## Why a line between two terminals cannot carry a transfer, or "": an end not working, or an
+## area of its route without power.
+func line_fault(a: String, b: String) -> String:
+	for identifier in [a, b]:
+		var area: int = terminals[identifier]["area"]
+		if not power.live(area):
+			return "TERMINAL %s NOT RESPONDING." % identifier
+		if _overheated(area):
+			return "TERMINAL %s SHUT DOWN: OVERHEATED." % identifier
+	for id: int in lines.route(a, b):
+		if not power.live(id):
+			return "LINE ROUTE BROKEN: %s HAS NO POWER." % plan.areas[id]["designation"]
 	return ""
 
 
@@ -344,9 +480,11 @@ func _begin(transfer: Dictionary) -> void:
 ## Whether a running transfer still has what it needs: a local one, its terminal's power and its
 ## pack still mounted there; a network one, both ends reachable.
 func _connected(transfer: Dictionary) -> bool:
+	if transfer.get("line", false):
+		return lines.connected(transfer["from"], transfer["to"]) and line_fault(transfer["from"], transfer["to"]) == ""
 	if transfer["local"]:
 		var at: String = transfer["host"]
-		return power.live(terminals[at]["area"]) and host(transfer["from"]) == at and host(transfer["to"]) == at
+		return _working(terminals[at]["area"]) and host(transfer["from"]) == at and host(transfer["to"]) == at
 	return reachable(transfer["from"]) and reachable(transfer["to"])
 
 
@@ -486,16 +624,21 @@ func attach_terminal(terminal: Node, identifier: String) -> void:
 	interpreter.register("DIR", func(a: Array[String]) -> String: return _dir(say, identifier, a), "DIR [TERMINAL] [SERIES OR PATTERN]",
 		"LIST THE SERIES ON THIS OR ANOTHER TERMINAL, THE FILES OF ONE SERIES, OR THE FILES MATCHING A PATTERN")
 	interpreter.register("COPY", func(a: Array[String]) -> String: return _transfer_command(a, false), "COPY FILE SOURCE DESTINATION",
-		"COPY A FILE BETWEEN TERMINALS OVER THE NETWORK")
+		"COPY A FILE BETWEEN TERMINALS, BY A PATCHED LINE OR THE NETWORK")
 	interpreter.register("MOVE", func(a: Array[String]) -> String: return _transfer_command(a, true), "MOVE FILE SOURCE DESTINATION",
-		"MOVE A FILE BETWEEN TERMINALS OVER THE NETWORK")
+		"MOVE A FILE BETWEEN TERMINALS, BY A PATCHED LINE OR THE NETWORK")
 	interpreter.register("DELETE", func(a: Array[String]) -> String: return _delete_command(a, identifier), "DELETE FILE [TERMINAL]",
 		"DELETE A FILE FROM THIS OR ANOTHER TERMINAL")
 	interpreter.register("TYPE", func(a: Array[String]) -> String: return _type_command(say, a, identifier), "TYPE FILE",
 		"DISPLAY A TEXT FILE HELD ON THIS TERMINAL")
 	interpreter.register("TRANSFERS", func(_a: Array[String]) -> String: return _transfers_command(say), "TRANSFERS",
 		"LIST THE TRANSFERS IN PROGRESS")
+	interpreter.register("ROUTE", func(a: Array[String]) -> String: return _route_command(say, a), "ROUTE TERMINAL TERMINAL",
+		"TRACE THE LINE BETWEEN TWO TERMINALS: ITS FRAMES, ITS JUMPERS AND THE POWER ALONG ITS ROUTE")
+	# The kind's prefix: without the number, and without the sector's letter before it.
 	var prefix := identifier.rstrip("0123456789")
+	if not TERMINAL_PREFIX.values().has(prefix) and prefix != "APPL":
+		prefix = prefix.left(-1)
 	if prefix in ["BASE", "INDEX"]:
 		interpreter.register("LOCATE", func(a: Array[String]) -> String: return _locate_command(say, a, prefix == "INDEX"), "LOCATE PATTERN",
 			"FIND WHERE FILES ARE HELD; * AND ? MATCH ANY CHARACTERS")
@@ -622,9 +765,40 @@ func _transfers_command(say: Callable) -> String:
 		elif transfer.get("decrypt", false):
 			say.call("%d DECRYPT %s ON %s" % [transfer["number"], transfer["file"], transfer["from"]])
 		else:
-			say.call("%d %s %s %s TO %s" % [transfer["number"], "MOVE" if transfer["move"] else "COPY", transfer["file"], transfer["from"], transfer["to"]])
+			say.call("%d %s %s %s TO %s %s" % [transfer["number"], "MOVE" if transfer["move"] else "COPY", transfer["file"], transfer["from"], transfer["to"],
+				"BY LINE" if transfer.get("line", false) else ("LOCAL" if transfer.get("local", false) else "BY NETWORK")])
 		say.call("  %d%% OF %s, %s REMAINING" % [floori(100.0 * transfer["done"] / transfer["size"]), format_size(transfer["size"]),
 			format_duration((transfer["size"] - transfer["done"]) / transfer["rate"])])
+	return ""
+
+
+## The line between two terminals: each frame on the way with the jumpers it needs, and whether
+## they are in; whether it is patched end to end; and every area of its route with its power.
+func _route_command(say: Callable, arguments: Array[String]) -> String:
+	if arguments.size() != 2:
+		return "SYNTAX: ROUTE TERMINAL TERMINAL"
+	var a := arguments[0].to_upper()
+	var b := arguments[1].to_upper()
+	for identifier in [a, b]:
+		if not lines.home.has(identifier):
+			return "NO LINE TO %s." % identifier
+	if a == b:
+		return "SOURCE AND DESTINATION ARE THE SAME TERMINAL."
+	var chain := lines.frames_between(a, b)
+	if chain.is_empty():
+		return "NO TIE JOINS THE FRAMES OF %s AND %s." % [a, b]
+	say.call("LINE %s TO %s" % [a, b])
+	for i in chain.size():
+		var vault: int = chain[i]
+		var from := a if i == 0 else lines.tie_block(vault, chain[i - 1])
+		var to := b if i == chain.size() - 1 else lines.tie_block(vault, chain[i + 1])
+		var patched: bool = lines.jumpers[vault].get(from, "") == to
+		say.call("FRAME %-4s %s TO %s  %s" % [lines.frame_name(vault), from, to, "PATCHED" if patched else "NOT PATCHED"])
+	say.call("PATCHED END TO END. TRANSFERS RUN BY LINE." if lines.connected(a, b) else "NOT PATCHED END TO END. TRANSFERS RUN BY NETWORK.")
+	say.call("")
+	say.call("ROUTE")
+	for id: int in lines.route(a, b):
+		say.call("  %-26s %s" % [str(plan.areas[id]["designation"]).left(26), "LIVE" if power.live(id) else "NO POWER"])
 	return ""
 
 
@@ -632,7 +806,7 @@ func _locate_command(say: Callable, arguments: Array[String], exact: bool) -> St
 	if arguments.size() != 1:
 		return "SYNTAX: LOCATE PATTERN"
 	var index_rooms := plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "index_room")
-	if not index_rooms.any(func(a: Dictionary) -> bool: return power.live(a["id"])):
+	if not index_rooms.any(func(a: Dictionary) -> bool: return _working(a["id"])):
 		return "INDEX UNAVAILABLE."
 	say.call("SEARCHING INDEX FOR %s" % arguments[0].to_upper())
 	_searches.append({"pattern": arguments[0].to_upper(), "exact": exact, "say": say, "left": terminals.keys().filter(func(id: String) -> bool: return not is_pack(id)), "found": 0})
@@ -871,10 +1045,11 @@ func to_save() -> Dictionary:
 	return {"files": changed, "transfers": transfers.duplicate(true), "transfer_count": _transfer_count,
 		"play_time": play_time, "orders": orders.duplicate(true), "completed": completed_orders, "next_order": _next_order,
 		"transmitted": transmitted.duplicate(true), "released": released, "packs": where,
-		"inventory": inventory.items.duplicate() if inventory != null else []}
+		"inventory": inventory.items.duplicate() if inventory != null else [], "jumpers": lines.to_save()}
 
 
 func from_save(data: Dictionary) -> void:
+	lines.from_save(data.get("jumpers", {}))
 	for identifier: String in data["files"]:
 		if terminals.has(identifier):
 			_contents[identifier] = data["files"][identifier]

@@ -37,8 +37,27 @@ var camera := Camera3D.new()
 var hand_lamp := SpotLight3D.new()
 ## The terminal in use, or null while walking.
 var terminal: Terminal = null
-## Set while the development console or the notepad is open: the player ignores the keyboard and mouse.
-var input_blocked := false
+## While anything holds the keyboard (the development console, the notepad, a ledger), the player
+## ignores the keyboard and mouse. Set by the development console; the others use hold().
+var input_blocked: bool:
+	get:
+		return not _holders.is_empty()
+	set(value):
+		hold("console", value)
+var _holders := {}
+
+
+## Takes or gives back the keyboard and mouse on behalf of one holder.
+func hold(holder: String, on: bool) -> void:
+	if on:
+		_holders[holder] = true
+	else:
+		_holders.erase(holder)
+
+
+## Whether anything but the given holders has the keyboard.
+func held_except(holders: Array) -> bool:
+	return _holders.keys().any(func(h: String) -> bool: return not holders.has(h))
 var noclip := false:
 	set(value):
 		noclip = value
@@ -134,6 +153,8 @@ func _interact() -> void:
 		var pooled: Terminal = collider.get_meta("storage_pool").take(collider.get_meta("storage_numbers")[hit["shape"]])
 		if pooled.powered:
 			enter_terminal(pooled)
+	elif collider.has_meta("frame"):
+		collider.get_meta("frame").use_at(hit["position"], collider.get_meta("row"))
 	elif collider.has_meta("press"):
 		collider.get_meta("press").call()
 	elif collider.has_meta("door"):

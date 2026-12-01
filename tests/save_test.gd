@@ -14,18 +14,24 @@ func _init() -> void:
 	var archive := Archive.new(plan, power)
 	var inventory := Inventory.new()
 	archive.inventory = inventory
+	# The first three storage terminals (numbering can skip a place a doorway takes).
+	var storage := archive.terminals.keys().filter(func(id: String) -> bool: return archive.terminals[id]["storage"])
+	storage.sort()
+	var s1: String = storage[0]
+	var s2: String = storage[1]
+	var s3: String = storage[2]
 
 	power.unlimited = true
 	for id: int in power.closed:
 		power.closed[id] = true
 	power.release(power.units.filter(func(u: Dictionary) -> bool: return u["state"] == "STOPPED")[0]["number"])
-	var file := archive.names("S0001")[0]
-	archive.start_transfer(file, "S0001", "BASE", false)
+	var file := archive.names(s1)[0]
+	archive.start_transfer(file, s1, "BASE", false)
 	archive._process(1.0)
-	archive.delete("S0002", archive.names("S0002")[0])
+	archive.delete(s2, archive.names(s2)[0])
 	archive._process(Archive.ORDER_INTERVAL + 5.0)
-	var second := archive.names("S0003")[0]
-	_verify(archive.start_transfer(second, "S0003", "BASE", false) == "", "second transfer starts")
+	var second := archive.names(s3)[0]
+	_verify(archive.start_transfer(second, s3, "BASE", false) == "", "second transfer starts")
 	archive._process(1.0)
 	_verify(not archive.transfers.is_empty(), "a transfer is half done when saved")
 	var serial: int = archive.locks.keys().filter(func(s: int) -> bool: return not archive.locks[s]["released"])[0]
@@ -45,7 +51,7 @@ func _init() -> void:
 
 	_verify(power_again.closed == power.closed and power_again.unlimited, "breakers and free power")
 	_verify(power_again.units == power.units, "generating units, released and running up")
-	for identifier in ["S0001", "S0002", "S0003", "BASE"]:
+	for identifier in [s1, s2, s3, "BASE"]:
 		_verify(archive_again.names(identifier) == archive.names(identifier), "files on %s" % identifier)
 	_verify(archive_again.transfers == archive.transfers, "transfers in progress (%d)" % archive.transfers.size())
 	_verify(archive_again.play_time == archive.play_time and archive_again.orders == archive.orders, "time and orders (%d)" % archive.orders.size())

@@ -7,14 +7,26 @@ extends SceneTree
 var failures := 0
 
 
+## Stands in for the player: who holds its keyboard.
+class Holder:
+	var holders := {}
+	func hold(holder: String, on: bool) -> void:
+		if on:
+			holders[holder] = true
+		else:
+			holders.erase(holder)
+	func held_except(except: Array) -> bool:
+		return holders.keys().any(func(h: String) -> bool: return not except.has(h))
+
+
 func _init() -> void:
 	await process_frame
-	var player := {"input_blocked": false}
+	var player := Holder.new()
 	var pad := Notepad.new()
 	pad.player = player
 	root.add_child(pad)
 	pad.set_up(true)
-	_verify(player["input_blocked"], "the pad up holds the player still")
+	_verify(player.holders.has("notepad"), "the pad up holds the player still")
 	pad.type("UNIT 3 RELEASE ON TERMINAL 1042")
 	pad.type("\n" + "X".repeat(60))
 	_verify(pad.pages[0] == "UNIT 3 RELEASE ON TERMINAL 1042\n" + "X".repeat(Notepad.COLUMNS), "a line is no wider than the page")
@@ -26,7 +38,7 @@ func _init() -> void:
 	pad.turn(-5)
 	_verify(pad.page == 0 and pad.pages[0].begins_with("UNIT 3"), "pages stop at the first and keep their text")
 	pad.set_up(false)
-	_verify(not player["input_blocked"], "the pad down frees the player")
+	_verify(player.holders.is_empty(), "the pad down frees the player")
 
 	var saved := pad.to_save()
 	_verify(saved["pages"].size() == 2, "only pages written on are saved")

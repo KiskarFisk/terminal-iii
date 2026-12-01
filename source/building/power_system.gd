@@ -93,8 +93,9 @@ func _init(building_plan: BuildingPlan) -> void:
 		var placed: Array[Dictionary] = []
 		for area in district:
 			var through: Dictionary = room
-			# The control room straight from its battery room, so that its chain, live at the start, is light.
-			if not placed.is_empty() and rng.randf() < CHAIN_CHANCE and area["id"] != plan.areas[0]["id"]:
+			# The control room and the first sector's climate plant straight from their battery rooms, so
+			# that their chains, live at the start, are light.
+			if not placed.is_empty() and rng.randf() < CHAIN_CHANCE and not _live_at_start(area):
 				placed.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return BuildingPlan.separation(a, area) < BuildingPlan.separation(b, area))
 				through = placed[0]
 			feeder[area["id"]] = through["id"]
@@ -107,15 +108,16 @@ func _init(building_plan: BuildingPlan) -> void:
 			feeder[circuit(core["id"], level)] = room
 			_children[room].append(circuit(core["id"], level))
 
-	# At the start: the control room and its chain are live, and the battery rooms closed; then
+	# At the start: the control room and the first climate plant and their chains are live, and the battery rooms closed; then
 	# breakers in a seeded order, each only where its feeder is live, until the load nears the first
 	# plant room's supply. The storage sets start dark: powering them is something to work toward.
 	# Every other plant room is stopped, so its districts stay dark.
 	var first := plan.plant_serving(plan.areas[0]["id"])
-	var id: int = plan.areas[0]["id"]
-	while id >= 0:
-		closed[id] = true
-		id = feeder[id]
+	for area in plan.areas.filter(_live_at_start):
+		var id: int = area["id"]
+		while id >= 0:
+			closed[id] = true
+			id = feeder[id]
 	for area in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room"):
 		_try_close(area["id"])
 	var order: Array = closed.keys()
@@ -130,6 +132,11 @@ func _init(building_plan: BuildingPlan) -> void:
 				return
 			if not closed[next] and live(feeder[next]) and plan.areas[area_of(next)]["kind"] != "storage_set":
 				_try_close(next)
+
+
+## Live from the start: the control room, and the first sector's climate plant, which cools it.
+func _live_at_start(area: Dictionary) -> bool:
+	return area["id"] == plan.areas[0]["id"] or (area["kind"] == "climate_plant" and area["sector"] == 0)
 
 
 ## An area's load while live, kW: its floor area (every storey, for a core) by its kind's density.

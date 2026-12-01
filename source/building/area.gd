@@ -38,6 +38,14 @@ var storage_pool: StoragePool
 var inner_doors: Array[SlidingDoor] = []
 ## The large door of a sector gate, in a gate.
 var gate_door: GateDoor
+## In the index room: the volumes of the index ledgers on their shelf, and where their board hangs.
+var ledger_volumes: Array[StaticBody3D] = []
+var ledger_board: Node3D
+## The needle of the dial thermometer on the breaker box; in a climate plant, each air handling
+## unit's fan sound by its number; and whether the equipment is shut down on thermal protection.
+var thermometer: Node3D
+var air_units := {}
+var overheated := false
 
 var _blink_wait := 0.0
 
@@ -88,7 +96,7 @@ func set_powered(on: bool) -> void:
 	for material in lamp_materials:
 		material.emission_energy_multiplier = material.get_meta("energy") if on else 0.0
 	for terminal in terminals:
-		terminal.set_powered(on)
+		terminal.set_powered(on and not overheated)
 	# Stopped and started again rather than paused: a pause set in the frame a sound starts (an area
 	# built without power) does not hold. Each starts again at its own offset, so like machines stay
 	# out of step.
@@ -132,3 +140,32 @@ func label_unit(number: int, serial: int) -> void:
 	var plate := Sign.make("UNIT %d\nSERIAL %05d" % [number, serial], 0.035, Color(0.08, 0.08, 0.08), Color(0.86, 0.85, 0.8))
 	plate.position = Vector3(0.0, 1.15, 3.66)
 	generators[number]["node"].add_child(plate)
+
+
+## Equipment shut down, or back, on thermal protection: the terminals go dark; the lights stay.
+func set_overheated(hot: bool) -> void:
+	if hot == overheated:
+		return
+	overheated = hot
+	for terminal in terminals:
+		terminal.set_powered(powered and not hot)
+
+
+## The dial's needle: from 10 °C at the left of its sweep to 50 °C at the right.
+static func dial_angle(celsius: float) -> float:
+	return lerpf(-2.2, 2.2, clampf((celsius - 10.0) / 40.0, 0.0, 1.0))
+
+
+func show_temperature(celsius: float) -> void:
+	if thermometer != null:
+		thermometer.rotation.z = -dial_angle(celsius)
+
+
+## A climate plant's unit fans: each drones while its unit runs.
+func show_air_units(running: Dictionary) -> void:
+	for number: int in air_units:
+		var sound: AudioStreamPlayer3D = air_units[number]
+		if not running.get(number, false):
+			sound.stop()
+		elif not sound.playing:
+			sound.play(sound.get_meta("offset", 0.0))

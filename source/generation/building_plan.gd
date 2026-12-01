@@ -57,12 +57,13 @@ const PLANT_LEVEL := -2
 const SECTOR_COUNT := 2
 ## In every sector, besides a battery and switchgear room on each floor: its climate plant, two fire
 ## suppression plants protecting the sector alone, and two stair cores (the first beside the sector's
-## first area). The plant room's core follows from the plant room.
-const PER_SECTOR := {"climate_plant": 1, "fire_suppression": 2, "stair_core": 2}
+## first area), and a cable vault, so every terminal has a frame in its sector. The plant room's core
+## follows from the plant room.
+const PER_SECTOR := {"climate_plant": 1, "fire_suppression": 2, "stair_core": 2, "cable_vault": 1}
 ## Placed each in whichever sector has the least load so far, so that the sectors' loads stay even:
 ## three storage sets (section 2), the office corridors, three transmission rooms, cable vaults and a
 ## media handling room, with the additional slots.
-const SHARED := {"storage_set": 3, "office_corridors": 6, "transmission_room": 3, "cable_vault": 4, "media_handling": 1}
+const SHARED := {"storage_set": 3, "office_corridors": 6, "transmission_room": 3, "cable_vault": 4 - SECTOR_COUNT, "media_handling": 1}
 ## In the first sector, from the shared kinds: what opening the first gate needs, a storage set to
 ## hold its access file and a media handling room to decrypt it (design specification section 3.2.3).
 const FIRST_SECTOR := ["storage_set", "media_handling"]
@@ -405,13 +406,20 @@ func _random_size(kind: String) -> Vector2i:
 	return Vector2i(size.y, size.x) if _rng.randi_range(0, 1) == 1 and kind != "control_room" else size
 
 
+## An area's name on its signs: its kind and its number within its sector, after the sector's letter
+## (OFFICE CORRIDORS A3, CORE B1, ST-A2). The control room and index room, one in the building, have
+## no number; a sector gate, in no sector, is numbered through the building (SECTOR GATE 1).
 func _designation(kind: String) -> String:
-	var number: int = _designation_counts.get(kind, 0) + 1
-	_designation_counts[kind] = number
+	var key := "%s:%d" % [kind, _sector]
+	var number: int = _designation_counts.get(key, 0) + 1
+	_designation_counts[key] = number
+	var code := ("%s%d" % [char(65 + _sector), number]) if _sector >= 0 else str(number)
 	if kind == "stair_core":
-		return "CORE " + char(64 + number)
+		return "CORE " + code
+	if kind == "service_tunnel":
+		return "ST-" + code
 	var title := kind.replace("_", " ").to_upper()
-	return title if UNIQUE_KINDS.has(kind) else "%s %d" % [title, number]
+	return title if UNIQUE_KINDS.has(kind) else "%s %s" % [title, code]
 
 
 ## Adds an area to the sector being grown.
@@ -752,7 +760,6 @@ func hops_between(from_id: int, to_id: int) -> int:
 
 
 func _place_tunnels() -> void:
-	var number := areas.filter(func(a: Dictionary) -> bool: return is_tunnel(a)).size()
 	# Never through another sector's column, on any level.
 	var foreign := {}
 	for level in range(PLANT_LEVEL, level_count):
@@ -774,11 +781,10 @@ func _place_tunnels() -> void:
 		for pair: Array in pairs:
 			if placed >= TUNNELS_PER_LEVEL:
 				break
-			var tunnel := _route_tunnel(pair[0], pair[1], level, number + 1, blocked)
+			var tunnel := _route_tunnel(pair[0], pair[1], level, blocked)
 			if not tunnel.is_empty():
 				blocked.merge(_grown(tunnel["cells"]))
 				placed += 1
-				number += 1
 
 
 ## Cells between the nearest edges of two rectangles (0 when they touch or overlap).
@@ -801,7 +807,7 @@ func _grown(cells: Dictionary) -> Dictionary:
 ## Tries a few doorway positions on the sides of `a` and `b` that face each other, routing
 ## through cells not `blocked`; on success adds the tunnel area and its two doorways and returns
 ## it, otherwise an empty dictionary.
-func _route_tunnel(a: Dictionary, b: Dictionary, level: int, number: int, blocked: Dictionary) -> Dictionary:
+func _route_tunnel(a: Dictionary, b: Dictionary, level: int, blocked: Dictionary) -> Dictionary:
 	for attempt in TUNNEL_ATTEMPTS:
 		var start := _tunnel_end(a, b, level)
 		var finish := _tunnel_end(b, a, level)
@@ -822,7 +828,6 @@ func _route_tunnel(a: Dictionary, b: Dictionary, level: int, number: int, blocke
 		for cell: Vector2i in cells:
 			footprint = footprint.expand(cell).expand(cell + Vector2i.ONE)
 		var tunnel := _add_area("service_tunnel", level, 1, footprint)
-		tunnel["designation"] = "ST-%d" % number
 		tunnel["path"] = path
 		tunnel["cells"] = cells
 		for end in [[a, start], [b, finish]]:

@@ -19,6 +19,8 @@ var environment: Environment
 var development_console: DevelopmentConsole
 var inventory: Inventory
 var notepad: Notepad
+var ledger: LedgerView
+var heat_shimmer: HeatShimmer
 ## Whether this run keeps the saved session: only as the main scene, never in a test.
 var persistent := false
 
@@ -46,6 +48,7 @@ func _ready() -> void:
 	if not saved.is_empty():
 		building.power.from_save(saved["power"])
 		building.archive.from_save(saved["archive"])
+		building.climate.from_save(saved.get("climate", {}))
 	player.position = building.area_origin(control, 0) + control_layout.player_position
 	player.rotation.y = control_layout.player_yaw
 	add_child(player)
@@ -64,7 +67,15 @@ func _ready() -> void:
 	development_console.environment = environment
 	development_console.power = building.power
 	add_child(development_console)
-	# Last, so it hears Tab before the player hands the keyboard to a terminal.
+	heat_shimmer = HeatShimmer.new()
+	add_child(heat_shimmer)
+	ledger = LedgerView.new()
+	ledger.player = player
+	ledger.archive = building.archive
+	building.ledger = ledger
+	add_child(ledger)
+	# Last, so it hears Tab (and the page keys) before the ledger, and before the player hands the
+	# keyboard to a terminal.
 	notepad = Notepad.new()
 	notepad.player = player
 	add_child(notepad)
@@ -95,6 +106,12 @@ func _resume(saved: Dictionary) -> void:
 	building.update_now()
 
 
+## The heat where the player stands, shown as a shimmer.
+func _process(_delta: float) -> void:
+	if heat_shimmer != null:
+		heat_shimmer.show_temperature(building.climate.temperature_at(player.global_position))
+
+
 ## Writes the session: the seed and what has changed since the building was generated.
 func save() -> void:
 	if not persistent:
@@ -103,7 +120,8 @@ func save() -> void:
 		"player": {"position": player.position, "yaw": player.rotation.y, "pitch": player.camera.rotation.x},
 		"power": building.power.to_save(), "archive": building.archive.to_save(),
 		"lifts": building.lifts.map(func(lift: Lift) -> float: return lift.to_save()),
-		"notes": notepad.to_save()})
+		"notes": notepad.to_save(),
+		"climate": building.climate.to_save()})
 
 
 func _notification(what: int) -> void:

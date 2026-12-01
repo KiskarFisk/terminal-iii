@@ -287,7 +287,7 @@ A lift need not stop at every level it passes: some serve only certain levels.
 | Subject | Treatment |
 |---|---|
 | Dimensions | Real stair dimensions: risers of about 17 cm, goings of about 28 cm; two flights per storey with a half landing between them |
-| Signage | A large stencilled level number on the wall of each landing; each core has a designation (for example `CORE B`) |
+| Signage | A large stencilled level number on the wall of each landing; each core has a designation (for example `CORE B2`) |
 | Character | Bare concrete, painted steel handrails, push-bar doors; reverberant, so footsteps echo |
 
 ### 6.4 Lifts
@@ -300,7 +300,7 @@ A lift need not stop at every level it passes: some serve only certain levels.
 | Character | Lobbies a little better finished than the stairwells; a plain steel car with an indicator panel |
 As built: about half the stair cores spanning two or more levels hold lifts beside the stair, one or (less often) a pair: each a shaft of 2 × 2 cells (2.5 m square) with its back against a wall of the core and its doors facing the lobby, placed the same way on every level, clear of the stair, its approach and the doorways. There are no lift-only cores, so the stairs are always the alternative. A lift stops at its core's lowest and highest levels and at each level between at a chance of 70 %, but only where the core has a doorway, so never at the storey a plant room's core passes without a lobby; at a level it does not serve, its shaft front is a blank wall and the car has no button for it. The player rides the car itself, at 1.25 m/s; the doors take 2 s to open or close and stay open 5 s, and reopen rather than close on the player. Each landing has a call button beside the doors and above them a row of amber numerals, one per stop, the car's level lit; the car has a button per stop on its side wall. Calls are answered in the order made, not collected by direction. Without power the lift stops where it is, its lamps and car light out.
 
-As built, goods lifts: one beside each plant room, its own area of 10 × 10 cells: a shaft of 4 × 4 cells (5 m square) in the middle and a lobby two cells wide round it, with no breaker box. It rises from the plant level, opening into the plant hall, through every level its footprint is free on, with a landing on each where it meets an area (always the ground floor), and stops at those landings only; it passes the storey between the plant level and the ground floor without one. Like a core, it never stands next to another core or goods lift, its own plant room's core included. The landing opening, 3 m wide and 2.5 m high, is on the same side of the shaft on every level, under a sign with the level and the lift's designation (`GOODS LIFT 1`). The car is plain steel, 4.6 m square inside, and rides at 0.5 m/s. The car and each landing have a collapsible lattice gate, worked by hand with E: the two at a landing open and shut together, taking 2.5 s, and only while the car stands there; they are not drawn shut across the player. The car will not move with its gates open, and on arriving it waits with them shut until someone opens them. Calls (a button beside each landing, a button per stop in the car) are answered in the order made, so a gate left open elsewhere keeps the car from coming. It is for transport only, so far. It runs straight from its plant room's supply, not through a district: while any unit of that plant room is on line, whatever the breakers; with every unit stopped it does not answer calls, though the gates can still be worked by hand.
+As built, goods lifts: one beside each plant room, its own area of 10 × 10 cells: a shaft of 4 × 4 cells (5 m square) in the middle and a lobby two cells wide round it, with no breaker box. It rises from the plant level, opening into the plant hall, through every level its footprint is free on, with a landing on each where it meets an area (always the ground floor), and stops at those landings only; it passes the storey between the plant level and the ground floor without one. Like a core, it never stands next to another core or goods lift, its own plant room's core included. The landing opening, 3 m wide and 2.5 m high, is on the same side of the shaft on every level, under a sign with the level and the lift's designation (`GOODS LIFT A1`). The car is plain steel, 4.6 m square inside, and rides at 0.5 m/s. The car and each landing have a collapsible lattice gate, worked by hand with E: the two at a landing open and shut together, taking 2.5 s, and only while the car stands there; they are not drawn shut across the player. The car will not move with its gates open, and on arriving it waits with them shut until someone opens them. Calls (a button beside each landing, a button per stop in the car) are answered in the order made, so a gate left open elsewhere keeps the car from coming. It is for transport only, so far. It runs straight from its plant room's supply, not through a district: while any unit of that plant room is on line, whatever the breakers; with every unit stopped it does not answer calls, though the gates can still be worked by hand.
 
 ### 6.5 Storey height
 
@@ -346,7 +346,7 @@ A tunnel is an area like any other: it has its own breaker box.
 
 | Subject | Treatment |
 |---|---|
-| Designation | Each tunnel has one, for example `ST-4` |
+| Designation | Each tunnel has one, for example `ST-A4` |
 | Chainage | Distance markers painted on the walls |
 | Junctions | Small plates naming the areas each branch reaches, in terse engineering style |
 | Floor strips | None; they belong to the public routes |
@@ -394,14 +394,34 @@ As built: one room, 3.5 m high. The selector valves stand along one long wall, f
 
 ### 9.1 Purpose
 
-The archive needs stable temperature and humidity. The climate plant holds the building's air handling, and the extract system that purges gas from an area. It is the home of the environmental terminal. There is one climate plant in every building.
+The archive needs stable temperature. The climate plant holds its sector's air handling, and the extract system that purges gas from an area. It is the home of the environmental terminal. There is one climate plant in every sector (design specification §3.2.3), serving that sector alone.
+
+### 9.1.1 Climate control
+
+Decided and built 2026-12-01.
+
+| Subject | Decision |
+|---|---|
+| What it does | The air handling units feed conditioned air through ducts to the areas of the sector, holding them at about 20 °C. A unit runs only while the climate plant has power; the plant is a load on the sector's plant room like any other area |
+| Zones | Each air handling unit serves a zone: a share of the sector's areas, those nearest it by duct run. A unit can be started or stopped on its own at the environmental terminal, so the player chooses which zones to cool, and pays for each in load |
+| Chillers | The units need chilled water. A chiller restarted takes some minutes to come back to temperature, as a generating set takes its run-up (shorter) |
+| Heat | An uncooled area warms at a rate set by the heat of its own equipment: the load it draws while powered. Machine rooms heat fast (a powered storage set from 20 °C to its trip point in about a quarter of an hour), corridors and offices barely. An unpowered area makes no heat and cools back toward the building's own temperature. A cooled area is brought back down |
+| Equipment | About 30 °C: a hot terminal shows `THERMAL WARNING`. About 35 °C: equipment trips on its thermal protection; storage terminals shut down, and transfers to or from them break and restart later, as at a power loss. Tripped equipment comes back once the area has cooled |
+| The player | Never harmed by heat. The one effect: a faint heat shimmer over the view in a hot area, strongest near the equipment making the heat |
+| Means | Power the climate plant (its breaker, or the chain feeding it); start units and chillers at the environmental terminal; shed heat by switching hot areas off. The choice it makes: keep the work running, or keep the equipment safe |
+| Shown | The environmental terminal lists every area's temperature and each unit's state; every breaker box carries a small dial thermometer for its area; the fans fall silent when a unit stops |
+| Faults | For now a unit stops only when its supply does. Faults (a unit or chiller tripping by itself) come with the storyteller (design specification §2.5) |
+| At the start | The first sector's climate plant is running, part of the first plant room's starting load. The second sector is dark, so it makes no heat until the player powers it |
+| Humidity | Not modelled |
+
+As built: a zone is a run of the sector's areas by their bearing from the climate plant, one run to each air handling unit (cores, tunnels, gates and the plant level are not cooled and stay at 20 °C). An uncooled area warms by 0.1667 °C a second for each kW per m² it draws, loses 0.03 % of its difference from 20 °C a second, and a cooled one is brought back at 2 °C a minute; a tripped area keeps a tenth of its heat (its lighting), so it cools and comes back by itself, and heats again if still uncooled. A powered storage set trips in about 17 minutes, the control room in about 4. Each unit started adds an equal share of the climate plant's load; with none, it draws a tenth. The chillers take 5 minutes to come back. At the environmental terminal: `AIR` lists the units (with `AIR 2`, unit 2's zone; `AIR START 2`, `AIR STOP 2`), `CHILLERS` reports them (`CHILLERS START`), `TEMPERATURES` lists every area of the sector. A tripped terminal answers `TERMINAL S0403 SHUT DOWN: OVERHEATED.`; a tripped transmission room takes down the network it serves. The dial is at the foot of each breaker box, its red mark at 35 °C. The first sector's control room and climate plant are both fed straight from their battery rooms and live from the start. The shimmer begins at 28 °C and is strongest at 43 °C, stronger toward the foot of the view.
 
 ### 9.2 The environmental terminal and purging
 
 | Function | Description |
 |---|---|
 | Gas detection | Shows the CO₂ concentration reported by the detectors in each area |
-| Air handling | Controls the building's air handling |
+| Air handling | Controls the sector's air handling: each unit's zone, started and stopped (§9.1.1), and every area's temperature |
 | Purge | Starts the purge of a chosen area. **Purging is the only way to deal with gas**: there is no lock-off at the fire suppression plant |
 
 A purge is physical:
@@ -460,7 +480,20 @@ There is one index room in every building, placed not far from the control room.
 
 ### 11.2 Printed ledgers
 
-Beside the index system is a reading room of printed **index ledgers**: bound volumes on shelves. When the index is unavailable the player can still find a terminal number by reading them, but they were printed long ago: data moved since does not match them.
+Beside the index system is a reading room of printed **index ledgers**: bound volumes on shelves. When the index is unavailable the player can still find a terminal by reading them, but they were printed when the session began: data moved since does not match them.
+
+Decided and built 2026-12-01:
+
+| Subject | Decision |
+|---|---|
+| Entries | One line per series (a file's name without its last qualifier), alphabetical: the series, the exact terminal holding it, and its number of files (`COURT.CIRC28.TRANSCR.Y1952.A06816   S0403   412 FILES`). Every series is held on one terminal, so the line gives the terminal of every file in it. Everything held at the start is listed, lock files and the operators' log included |
+| Edition | Printed from the archive as it stood when the session began, headed `CURRENT EDITION`. Exact at first; a file moved, deleted or transmitted out since is still listed where it was |
+| Volumes | About forty lines to a page, bound in volumes of about ten pages (some eight volumes in a building of about 3,000 series), each spine giving its range (`VOLUME 3  FIN.ARGUSMAR - GOV.CENSUS`). The first page of each volume is a contents page: the first series on each of its pages |
+| Coverage | The whole building, every sector, in the one index room |
+| Reading | One shelf bay of the reading room, signed `INDEX LEDGERS - CURRENT EDITION`, holds the volumes; the rest of the shelving holds earlier editions, not read. E at a spine opens that volume as a printed page shown large, like the notepad; Page Up and Page Down turn the pages, Escape puts it back. A volume is read at the shelf, not carried. Tab raises the notepad beside the page |
+| Power | None needed: the ledgers are paper, read by the room's light or the hand lamp |
+
+As built: eight volumes stand on a low case at reading height at the start of a reading-room wall, numbered from the left on the case edge, under a board listing each volume's range by the first two qualifiers of its first and last series. The ledgers are printed on a worker thread when the index room is first built (about a second), the board lettered once they are. A page holds forty lines; a volume of about 375 series runs to about ten pages after its contents page. While the notepad is up beside a volume it has the page keys, and the scroll wheel turns the ledger.
 
 ### 11.3 Layout
 
@@ -469,7 +502,7 @@ Beside the index system is a reading room of printed **index ledgers**: bound vo
 | Index equipment room | The drive cabinets holding the index |
 | Reading room | Shelves of ledgers, a reading table, and the **index terminal**, which queries the index directly, in more detail than the base terminal |
 
-As built: two rooms. The equipment room holds rows of drive cabinets with status lamps. The reading room has shelving of ledgers along both long walls, a reading table with chairs, and the index terminal at its far end under an INDEX LEDGERS board. Until the index exists, the terminal starts up reporting INDEX ONLINE.
+As built: two rooms. The equipment room holds rows of drive cabinets with status lamps. The reading room has shelving of ledgers along both long walls (the current edition in its own bay, §11.2), a reading table with chairs, and the index terminal at its far end under an INDEX LEDGERS board. Until the index exists, the terminal starts up reporting INDEX ONLINE.
 
 ## 12. Cable vaults and distribution frames
 
@@ -482,6 +515,20 @@ There are several cable vaults, one for each district, where the tunnels' cables
 ### 12.2 Patching
 
 Before a physical-line transfer can run between two terminals, their lines must be cross-connected at the frame. The player walks to the frame, finds the two blocks by their labels (which use the terminals' designations) and patches a jumper between them with E. Only then does the transfer run over the line. Lamps on the frame show which lines are patched and which are carrying a transfer.
+
+Decided and built 2026-12-01:
+
+| Subject | Decision |
+|---|---|
+| Lines | Every terminal (storage, special and application) has one line, ending on a labelled block at its home frame: the frame in the cable vault of its sector nearest to it. Every sector has at least one cable vault |
+| Ties | Tie lines join the frames: each frame to every other frame of its sector, and to the nearest frame of each neighbouring sector, through the gate between them. Each end of a tie has its block (`TIE A2-B1`) |
+| Patching | Two terminals on one frame: one jumper between their blocks. On different frames: at each frame a jumper from the terminal's block to the block of the tie between them. E at a block picks up a jumper, E at a second block completes it, E at a patched block takes it out. Jumpers stay until taken out, kept with the session |
+| Finding a block | The blocks in order of identifier, each row of a frame plated with the range it holds (`FRAME C  S0241 - S0360`), the tie blocks together at its end |
+| Choice of path | Automatic: `COPY` and `MOVE` run over the line when the two terminals are patched end to end, and over the network otherwise. `TRANSFERS` shows which each uses |
+| Route | From each terminal's area to its frame's cable vault, and along each tie from vault to vault: the shortest way through the doorways, by the service tunnels where they serve. Every area on it must stay powered for the whole transfer, or it breaks and restarts (design specification §2.2.2). A gate counts as always powered |
+| Shown | The route is visible: `ROUTE` at any terminal, given two terminals, lists the frames and ties between them, whether each end is patched, and every area of the route with its power, the dead ones marked. Amber lamps at a frame show its patched blocks, green while one carries a transfer |
+
+As built: each face of a frame row is a row of 8 levels of 8 blocks to each metre of frame, read section by section from the left, each from its top level down; a storage terminal's block shows its number (its row plate gives the S), others their identifier. The plate at the end of each face reads `FRAME A1  S1001 - S1128` (or SPARE). Patching works without power; the block lamps light only while the cable vault has power. A line runs at 26 KB/s. A line patched end to end whose route is not all powered is not used: the transfer goes by network, and `ROUTE` names the dead area. `TRANSFERS` marks each copy or move BY LINE, BY NETWORK or LOCAL. A frame may have no terminals of its own and serve only as a junction of ties.
 
 ### 12.3 Layout
 
@@ -665,8 +712,8 @@ As built: the room is 21 m by 12.5 m with its walls (about 19 m by 10 m inside),
 | 6 | Which carving method each kind uses |
 | 7 | ~~Storage halls: exact spacing and dimensions (§2)~~ Answered: §2.1 |
 | 8 | ~~Storage halls: what a terminal far from the player shows on its screen (§2.4)~~ Answered: a dim glow, §2.4 |
-| 9 | Index ledgers: how much detail they give, and when they were printed (§11.2) |
+| 9 | ~~Index ledgers: how much detail they give, and when they were printed (§11.2)~~ Answered: the exact terminal of every series, printed at the start, §11.2 |
 | 10 | Index terminal: what it shows beyond the base terminal's hints (§11.3) |
-| 11 | Distribution frames: labelling of blocks; whether patches persist and can be undone (§12.2) |
+| 11 | ~~Distribution frames: labelling of blocks; whether patches persist and can be undone (§12.2)~~ Answered: §12.2 |
 | 12 | Tapes: capacity per cartridge; how many the player can carry; where a tape's data is listed (§13.2) |
 | 13 | Review of the designs drafted by Claude (§14 to §17) |

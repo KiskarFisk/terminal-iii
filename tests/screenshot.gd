@@ -21,6 +21,9 @@ extends Node
 ## holding the first text file, and enters TYPE for it). --packs takes the first disk pack in
 ## media handling and looks at the second. --locked-door stands before the first locked door.
 ## --application enters HELP at the first application terminal. --notepad raises the notepad and types on it.
+## --environmental enters AIR at the first sector's environmental terminal; --hot sets every area to 42 C.
+## --frame stands before the first cable vault's frame, two blocks patched and a third in hand.
+## --ledger-shelf stands before the index ledgers' shelf; --ledger also opens volume 1 at its second page.
 
 const SETTLE_FRAMES := 90
 ## Frames to wait with --command, for slow output to finish.
@@ -50,6 +53,22 @@ func _ready() -> void:
 		main.player.rotation.y = atan2(-inward.x, -inward.z) + deg_to_rad(yaw)
 		main.player.camera.rotation.x = -0.05
 		main.building.update_now()
+	if OS.get_cmdline_user_args().has("--ledger") or OS.get_cmdline_user_args().has("--ledger-shelf"):
+		# Before the index ledgers' shelf, looking at it; with --ledger, volume 1 open at its second page.
+		var index: Dictionary = main.plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "index_room")[0]
+		main.player.global_position = main.building.area_origin(index, 0) + Vector3(5, 0, 5)
+		main.building.update_now()
+		var room: Area = main.building.built["%d:0" % index["id"]]
+		var spine: Node3D = room.ledger_volumes[3]
+		var out := spine.global_basis.z
+		main.player.global_position = Vector3(spine.global_position.x, 0.0, spine.global_position.z) + out * 1.3
+		main.player.rotation.y = atan2(out.x, out.z)
+		main.player.camera.rotation.x = 0.05
+		while not main.building.archive.ledger_ready():
+			await get_tree().process_frame
+		if OS.get_cmdline_user_args().has("--ledger"):
+			main.ledger.open(0)
+			main.ledger.turn(1)
 	if OS.get_cmdline_user_args().has("--notepad"):
 		# Raise the notepad and type a few lines on it.
 		main.notepad.set_up(true)
@@ -188,14 +207,69 @@ func _ready() -> void:
 		main.player.rotation.y = atan2(along.x, along.z) + PI
 		main.player.camera.rotation.x = 0.12
 		main.building.update_now()
+	if OS.get_cmdline_user_args().has("--environmental"):
+		# At the first sector's environmental terminal, entering AIR.
+		var plant: Dictionary = main.plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "climate_plant" and a["sector"] == 0)[0]
+		main.player.global_position = main.building.area_origin(plant, plant["level"]) + Vector3(3, 0, 3)
+		main.building.update_now()
+		var area: Area = main.building.built["%d:%d" % [plant["id"], plant["level"]]]
+		var terminal: Terminal = area.terminals.filter(func(t: Terminal) -> bool: return t.designation == "ENVIRONMENTAL TERMINAL")[0]
+		main.player.global_position = terminal.global_position + terminal.global_basis.z * 1.0
+		main.player.enter_terminal(terminal)
+		terminal.console.submit_text("AIR")
+	if OS.get_cmdline_user_args().has("--frame"):
+		# Before the first face of the frames of the cable vault with the most blocks, its first two blocks patched and a
+		# third in hand, the vault powered.
+		var vaults: Array = main.plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "cable_vault")
+		vaults.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return main.building.archive.lines.blocks[a["id"]].size() > main.building.archive.lines.blocks[b["id"]].size())
+		var vault: Dictionary = vaults[0]
+		main.building.power.unlimited = true
+		var id: int = vault["id"]
+		while id >= 0:
+			main.building.power.closed[id] = true
+			id = main.building.power.feeder[id]
+		main.player.global_position = main.building.area_origin(vault, vault["level"]) + Vector3(5, 0, 5)
+		main.building.update_now()
+		var area: Area = main.building.built["%d:%d" % [vault["id"], vault["level"]]]
+		var frame: FrameView = area.find_children("*", "FrameView", false, false)[0]
+		frame.press(frame._blocks[0])
+		frame.press(frame._blocks[9])
+		frame.press(frame._blocks[3])
+		var slot: Dictionary = frame.slots[4]
+		var out := Vector3(sin(slot["yaw"]), 0.0, cos(slot["yaw"]))
+		main.player.global_position = area.to_global(slot["position"]) + out * 0.9 - Vector3.UP * slot["position"].y
+		main.player.rotation.y = atan2(out.x, out.z)
+		main.player.camera.rotation.x = -0.15
+	if OS.get_cmdline_user_args().has("--dark-doorway"):
+		# In an unpowered area on level 0, 2.5 m from the closed door of a doorway into a lit one, facing it.
+		var power: PowerSystem = main.building.power
+		var plan: BuildingPlan = main.plan
+		var plain := func(a: Dictionary) -> bool: return not plan.is_tunnel(a) and a["kind"] != "stair_core" and a["kind"] != "sector_gate"
+		for doorway: Dictionary in plan.doorways:
+			var a: Dictionary = plan.areas[doorway["a"]]
+			var b: Dictionary = plan.areas[doorway["b"]]
+			if doorway["level"] != 0 or not plain.call(a) or not plain.call(b) or power.live(a["id"]) == power.live(b["id"]):
+				continue
+			var toward := Vector3(doorway["side"].x, 0.0, doorway["side"].y) * (1.0 if not power.live(a["id"]) else -1.0)
+			var boundary := (Vector3(doorway["cell"].x, 0.0, doorway["cell"].y) + Vector3(0.5, 0.0, 0.5) + Vector3(doorway["side"].x, 0.0, doorway["side"].y) * 0.5) * AreaLayout.CELL_SIZE
+			main.player.global_position = boundary - toward * 2.5
+			main.player.rotation.y = atan2(-toward.x, -toward.z)
+			main.player.camera.rotation.x = 0.0
+			main.building.update_now()
+			break
+	if OS.get_cmdline_user_args().has("--hot"):
+		# Every area at 42 C, for the heat shimmer.
+		for id: int in main.building.climate.temperature:
+			main.building.climate.temperature[id] = 42.0
 	if OS.get_cmdline_user_args().has("--lift") or OS.get_cmdline_user_args().has("--lift-car"):
 		# Before the first lift at its lowest stop, its core powered, the doors opening on a call
 		# (or, with --lift-car, standing in the car looking out).
 		var lift: Lift = main.building.lifts[0]
-		var id: int = lift.get_meta("core")
-		while id >= 0:
-			main.building.power.closed[id] = true
-			id = main.building.power.feeder[id]
+		for stop: int in lift.stops:
+			var id: int = main.building.power.circuit(lift.get_meta("core"), stop)
+			while id >= 0:
+				main.building.power.closed[id] = true
+				id = main.building.power.feeder[id]
 		main.building.power.changed.emit()
 		var floor_y: float = lift.stops[0] * BuildingPlan.STOREY_HEIGHT
 		var inside := OS.get_cmdline_user_args().has("--lift-car")
