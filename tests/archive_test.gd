@@ -75,6 +75,16 @@ func _verify_seed(seed_value: int) -> void:
 	# Every locked door and stopped unit has a serial and an encrypted file carrying it. Copy one to
 	# the duplication station, decrypt it (slowly), copy the key to the base terminal and run it.
 	var duplication: String = archive.terminals.keys().filter(func(id: String) -> bool: return id.begins_with("DUPL"))[0]
+	# Every locked gate has a lock, and every lock file lies where it can be reached without passing
+	# the lock: in its own sector or one before it; the duplication station in the first sector.
+	for gate in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "sector_gate" and a["locked"]):
+		_verify(archive.gate_serials.has(gate["id"]), label + ": %s has a lock" % gate["designation"])
+	for identifier: String in archive._planted:
+		for planted: Array in archive._planted[identifier]:
+			if planted[0].ends_with(".ENC"):
+				var lock: Dictionary = archive.locks[planted[0].get_slice(".", 1).trim_prefix("S").to_int()]
+				_verify(plan.areas[archive.terminals[identifier]["area"]]["sector"] <= archive._lock_sector(lock), label + ": %s reachable before its lock" % planted[0])
+	_verify(plan.areas[archive.terminals[duplication]["area"]]["sector"] == 0, label + ": a duplication station in the first sector")
 	var serial: int = archive.locks.keys().filter(func(s: int) -> bool: return not archive.locks[s]["released"])[0]
 	var holder := ""
 	var encrypted := ""

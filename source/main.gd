@@ -18,6 +18,7 @@ var area: Area
 var environment: Environment
 var development_console: DevelopmentConsole
 var inventory: Inventory
+var notepad: Notepad
 ## Whether this run keeps the saved session: only as the main scene, never in a test.
 var persistent := false
 
@@ -63,6 +64,12 @@ func _ready() -> void:
 	development_console.environment = environment
 	development_console.power = building.power
 	add_child(development_console)
+	# Last, so it hears Tab before the player hands the keyboard to a terminal.
+	notepad = Notepad.new()
+	notepad.player = player
+	add_child(notepad)
+	if not saved.is_empty():
+		notepad.from_save(saved.get("notes", {}))
 
 	if persistent:
 		var timer := Timer.new()
@@ -95,7 +102,8 @@ func save() -> void:
 	SaveGame.write({"seed": building_seed,
 		"player": {"position": player.position, "yaw": player.rotation.y, "pitch": player.camera.rotation.x},
 		"power": building.power.to_save(), "archive": building.archive.to_save(),
-		"lifts": building.lifts.map(func(lift: Lift) -> float: return lift.to_save())})
+		"lifts": building.lifts.map(func(lift: Lift) -> float: return lift.to_save()),
+		"notes": notepad.to_save()})
 
 
 func _notification(what: int) -> void:

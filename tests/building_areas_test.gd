@@ -5,6 +5,7 @@ extends SceneTree
 ## Run: godot --headless --path . -s res://tests/building_areas_test.gd
 
 var failures := 0
+var office_layouts := {}
 
 
 func _init() -> void:
@@ -17,6 +18,8 @@ func _init() -> void:
 			for level: int in levels:
 				_verify_area(plan, area, level, "seed %d %s level %d" % [seed_value, area["designation"], level])
 	_verify(lifts > 0, "some cores hold lifts")
+	for kind in ["double_loaded", "comb", "open_plan"]:
+		_verify(office_layouts.has(kind), "some office corridors are laid out %s" % kind)
 	print("BUILDING AREAS TEST: %s" % ("PASSED" if failures == 0 else "FAILED (%d)" % failures))
 	quit(failures)
 
@@ -54,6 +57,23 @@ func _verify_area(plan: BuildingPlan, area: Dictionary, level: int, label: Strin
 		_verify(per_hall.size() >= 6, label + ": at least six halls")
 		for hall: int in per_hall:
 			_verify(per_hall[hall] >= 38, label + ": hall %d holds 38 to 40 storage terminals" % hall)
+	if area["kind"] == "office_corridors":
+		office_layouts[layout.office_layout] = true
+		var terminals := layout.props.filter(func(p: Dictionary) -> bool: return p["kind"] == "terminal")
+		_verify(terminals.size() == AreaLayout.APPLICATION_TERMINALS, label + ": two application terminals")
+		for terminal: Dictionary in terminals:
+			# The cell in front of the terminal, where the operator stands, is reached from the doorway.
+			var front: Vector3 = terminal["position"] + Vector3(sin(terminal["yaw"]), 0.0, cos(terminal["yaw"])) * layout.cell_size
+			_verify(reachable.has(Vector2i(floori(front.x / layout.cell_size), floori(front.z / layout.cell_size))), label + ": application terminal reachable")
+	if area["kind"] == "media_handling":
+		# One doorway, into the anteroom; the clean room beyond only through the interlocked door.
+		_verify(layout.exits.size() == 1, label + ": one doorway")
+		_verify(layout.inner_doors.size() == 1 and layout.inner_doors[0]["interlock"] == layout.exits[0]["doorway"], label + ": inner door interlocked with the doorway")
+		var door: Vector3 = layout.inner_doors[0]["position"]
+		var door_cell := Vector2i(floori(door.x / layout.cell_size), floori(door.z / layout.cell_size))
+		var station: Dictionary = layout.props.filter(func(p: Dictionary) -> bool: return p.get("designation") == "DUPLICATION STATION")[0]
+		var station_cell := Vector2i(floori(station["position"].x / layout.cell_size), floori(station["position"].z / layout.cell_size))
+		_verify(reachable.has(station_cell) and not _reachable(layout, inside_cells[0], door_cell).has(station_cell), label + ": clean room entered only through the inner door")
 	if area["kind"] == "plant_room":
 		var units := layout.props.filter(func(p: Dictionary) -> bool: return p["kind"] == "generator")
 		_verify(units.size() == AreaLayout.PLANT_UNITS, label + ": six generating sets")
@@ -92,14 +112,15 @@ func _verify_area(plan: BuildingPlan, area: Dictionary, level: int, label: Strin
 		_verify(reachable.has(terminal), label + ": base terminal reachable")
 
 
-func _reachable(layout: AreaLayout, start: Vector2i) -> Dictionary:
+## Cells reached from the start over open cells, but not through the closed cell.
+func _reachable(layout: AreaLayout, start: Vector2i, closed := Vector2i(-1, -1)) -> Dictionary:
 	var visited := {start: true}
 	var queue: Array[Vector2i] = [start]
 	while not queue.is_empty():
 		var cell: Vector2i = queue.pop_front()
 		for direction in AreaLayout.DIRECTIONS:
 			var next := cell + direction
-			if layout.is_open(next) and not visited.has(next):
+			if layout.is_open(next) and next != closed and not visited.has(next):
 				visited[next] = true
 				queue.append(next)
 	return visited

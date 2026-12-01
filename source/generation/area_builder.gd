@@ -43,6 +43,23 @@ static func build(layout: AreaLayout, surfaces: Array = []) -> Area:
 			_add_doorway_lamp(area, layout, exit)
 		else:
 			_add_exit(area, exit)
+	for entry in layout.inner_doors:
+		var door := SlidingDoor.new()
+		door.position = entry["position"]
+		door.rotation.y = entry["yaw"]
+		door.wall_face = layout.cell_size * 0.5
+		area.inner_doors.append(door)
+		area.add_child(door)
+	if not layout.gate_door.is_empty():
+		var gate := GateDoor.new()
+		gate.position = layout.gate_door["position"]
+		gate.rotation.y = layout.gate_door["yaw"]
+		gate.wall_face = layout.cell_size * 0.5
+		gate.beyond = layout.gate_door["beyond"]
+		gate.motor_stream = _drone_stream()
+		gate.clunk_stream = _clunk_stream()
+		area.gate_door = gate
+		area.add_child(gate)
 	if not layout.exits.is_empty() and layout.has_breaker:
 		_add_breaker_box(area, layout.exits[0])
 	if layout.has_terminal:
@@ -622,6 +639,7 @@ static func _add_sound(node: Node3D, stream: AudioStream, unit_size: float, max_
 	player.unit_size = unit_size
 	player.max_distance = max_distance
 	player.volume_db = volume_db
+	player.set_meta("offset", offset)
 	player.ready.connect(func() -> void: player.play(offset))
 	node.add_child(player)
 	return player

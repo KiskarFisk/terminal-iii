@@ -146,32 +146,43 @@ static func _within(plan: BuildingPlan, area: Dictionary, level: int, area_ports
 	return segments
 
 
-## Up a dog-leg: a short line on every tread of both flights, and across the half landing.
+## Up a dog-leg: up the face and across the tread of every step of both flights, and round the
+## end of the middle wall on the half landing. Step segments carry a third element, the strip's
+## up (its face normal), and are painted to their exact length, so none hangs off a nosing.
 static func _flights(flights: Array, foot: Vector3, s: float) -> Array:
 	var segments := []
 	var foot_centre := (Vector2(floori(foot.x / s), floori(foot.z / s)) + Vector2(0.5, 0.5)) * s
 	segments.append([Vector3(foot_centre.x, LIFT, foot_centre.y), Vector3(flights[0]["start"].x, LIFT, flights[0]["start"].z)])
-	var ends := []
+	# Half the paint's thickness: the face and tread lines overlap by it at each nosing.
+	var cover := LIFT + 0.003
 	for flight: Dictionary in flights:
 		var direction: Vector3 = flight["direction"]
 		var going: float = flight["run"] / flight["risers"]
 		var riser: float = flight["rise"] / flight["risers"]
 		for i in flight["risers"]:
-			var top: float = flight["base"] + riser * (i + 1) + LIFT
-			var from: Vector3 = flight["start"] + direction * going * i
-			segments.append([Vector3(from.x, top, from.z), Vector3(from.x, top, from.z) + direction * going])
-		ends.append(flight["start"] + direction * flight["run"])
-	# Across the half landing, from the head of the first flight to the foot of the second.
+			var bottom: float = flight["base"] + riser * i
+			var top: float = bottom + riser
+			var nosing: Vector3 = flight["start"] + direction * going * i
+			var face := nosing - direction * LIFT
+			segments.append([Vector3(face.x, bottom, face.z), Vector3(face.x, top + cover, face.z), -direction])
+			var front := nosing - direction * cover
+			var back := nosing + direction * going
+			segments.append([Vector3(front.x, top + LIFT, front.z), Vector3(back.x, top + LIFT, back.z), Vector3.UP])
+	# On the half landing: out from the head of the first flight, across, and back to the foot of
+	# the second, round the end of the wall between the lanes.
 	if flights.size() > 1:
 		var landing: float = flights[1]["base"] + LIFT
-		var a: Vector3 = ends[0]
-		var b: Vector3 = flights[1]["start"]
-		segments.append([Vector3(a.x, landing, a.z), Vector3(b.x, landing, b.z)])
+		var out: Vector3 = flights[0]["direction"] * AreaLayout.STAIR_LANDING * 0.5
+		var head: Vector3 = flights[0]["start"] + flights[0]["direction"] * flights[0]["run"]
+		var foot_b: Vector3 = flights[1]["start"]
+		var corners: Array[Vector3] = [head, head + out, foot_b + out, foot_b]
+		for i in 3:
+			segments.append([Vector3(corners[i].x, landing, corners[i].z), Vector3(corners[i + 1].x, landing, corners[i + 1].z)])
 	return segments
 
 
 ## Cells the strip may not cross: under furniture, holes in the floor, and a core's stair well and
-## lift shafts.
+## lift shafts; and, as [cell, next cell] pairs, steps across a thin partition between two cells.
 static func _blocked(plan: BuildingPlan, area: Dictionary, layout: AreaLayout) -> Dictionary:
 	var s := layout.cell_size
 	var blocked := layout.open_below.duplicate()
@@ -184,7 +195,9 @@ static func _blocked(plan: BuildingPlan, area: Dictionary, layout: AreaLayout) -
 				blocked[cell] = true
 	var boxes := []
 	for solid in layout.solids:
-		boxes.append([solid["centre"], Vector2(solid["size"].x, solid["size"].z), solid["yaw"]])
+		# Not those overhead, such as a lintel.
+		if solid["centre"].y - solid["size"].y * 0.5 < 2.0:
+			boxes.append([solid["centre"], Vector2(solid["size"].x, solid["size"].z), solid["yaw"]])
 	for prop in layout.props:
 		if PROP_FOOTPRINTS.has(prop["kind"]):
 			boxes.append([prop["position"], PROP_FOOTPRINTS[prop["kind"]], prop["yaw"]])
@@ -200,6 +213,13 @@ static func _blocked(plan: BuildingPlan, area: Dictionary, layout: AreaLayout) -
 				var local: Vector3 = turn.inverse() * (Vector3((cell.x + 0.5) * s, 0.0, (cell.y + 0.5) * s) - centre)
 				if absf(local.x) < half.x and absf(local.z) < half.y:
 					blocked[cell] = true
+				# The boundary to the next cell east and south: a partition standing on it blocks the step.
+				for step: Vector2i in [Vector2i(1, 0), Vector2i(0, 1)]:
+					var edge := (Vector2(cell) + Vector2(0.5, 0.5) + Vector2(step) * 0.5) * s
+					local = turn.inverse() * (Vector3(edge.x, 0.0, edge.y) - centre)
+					if absf(local.x) <= half.x and absf(local.z) <= half.y:
+						blocked[[cell, cell + step]] = true
+						blocked[[cell + step, cell]] = true
 	return blocked
 
 
@@ -211,7 +231,7 @@ static func _paths(layout: AreaLayout, blocked: Dictionary, from: Vector2i) -> D
 		var cell: Vector2i = queue.pop_front()
 		for direction in AreaLayout.DIRECTIONS:
 			var next: Vector2i = cell + direction
-			if layout.is_open(next) and not blocked.has(next) and not parents.has(next):
+			if layout.is_open(next) and not blocked.has(next) and not blocked.has([cell, next]) and not parents.has(next):
 				parents[next] = cell
 				queue.append(next)
 	return parents

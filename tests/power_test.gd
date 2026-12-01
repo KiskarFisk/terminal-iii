@@ -28,12 +28,25 @@ func _verify_seed(seed_value: int) -> void:
 			# Straight from its plant room: live while a unit there is on line.
 			_verify(not power.has_breaker(area["id"]) and power.live(area["id"]) == (power.supply(area["plant"]) > 0.0), label + ": %s runs from its plant room" % area["designation"])
 			continue
+		if area["kind"] == "sector_gate":
+			_verify(not power.has_breaker(area["id"]) and power.live(area["id"]), label + ": %s self-powered" % area["designation"])
+			continue
+		if area["kind"] == "stair_core":
+			# Level by level, each lobby's circuit straight from its floor's battery room.
+			for level in range(area["level"], area["level"] + area["levels"]):
+				var circuit := power.circuit(area["id"], level)
+				var room := plan.battery_room(area["sector"], clampi(level, 0, plan.level_count - 1))
+				_verify(PowerSystem.area_of(circuit) == area["id"], label + ": %s level %d on a circuit of its own core" % [area["designation"], level])
+				if not plan.exits_for(area, level).is_empty():
+					_verify(power.has_breaker(circuit) and power.feeder[circuit] == room, label + ": %s level %d fed from its floor's battery room" % [area["designation"], level])
+			continue
 		var id: int = area["id"]
 		var steps := 0
 		while power.feeder[id] >= 0 and steps < plan.areas.size():
 			id = power.feeder[id]
 			steps += 1
-		_verify(plan.areas[id]["kind"] == "battery_room", label + ": %s fed from a battery room" % area["designation"])
+		_verify(plan.areas[id]["kind"] == "battery_room" and plan.areas[id]["sector"] == area["sector"] and plan.areas[id]["level"] == area["level"],
+			label + ": %s fed from the battery room of its floor and sector" % area["designation"])
 	_verify(power.live(plan.areas[0]["id"]), label + ": control room live at the start")
 	var plants := plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "plant_room")
 	_verify(plants.size() >= 2, label + ": at least two plant rooms (%d)" % plants.size())

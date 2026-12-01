@@ -73,6 +73,18 @@ func request(level: int) -> void:
 	_show_lamps()
 
 
+## Whether the level the car stands at (or is nearest, between stops) has power; set by the
+## building. Unset, the lift is always powered.
+var supply := Callable()
+
+
+## Follows the supply of the level the car is at: called each step, and when power changes.
+func check_supply() -> void:
+	var on: bool = supply.call(roundi(car_y / BuildingPlan.STOREY_HEIGHT)) if supply.is_valid() else true
+	if on != powered:
+		set_powered(on)
+
+
 func set_powered(on: bool) -> void:
 	powered = on
 	_car_light.visible = on
@@ -93,6 +105,7 @@ func _at_level() -> int:
 
 
 func _physics_process(delta: float) -> void:
+	check_supply()
 	if not powered:
 		return
 	match _state:

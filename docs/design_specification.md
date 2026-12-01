@@ -69,6 +69,8 @@ As much as possible is diegetic: every mechanism exists in the world and makes s
 | Layout seed | The building is generated from a seed; the same seed produces the same building |
 | Areas | The building is divided into areas; each area's internal layout and the connections between areas are generated and vary per seed (§3.2) |
 | Terminal screens | TERMINAL's display pipeline is reused, shown on in-world screens |
+| Notepad | A paper notepad on Tab, typed on line by line while it holds the keyboard; fifty pages, kept with the session (§2.2.5) |
+| Sectors | The building is divided into self-contained sectors (one plant room, three battery rooms, one per floor, and all they power), joined only through sector gates, some locked (§3.2.3) |
 
 ---
 
@@ -158,6 +160,10 @@ For comparison, typical figures for other older equipment:
 | Older SCSI hard disk | — | 1–5 MB/s sustained |
 
 At these rates, 1 GB over a 115 200 bit/s line takes about 24 hours, and over coaxial Ethernet about 20 minutes.
+
+#### 2.2.5 Notepad
+
+The operator carries a ruled paper notepad for keeping notes: file names, terminal numbers, routes. Tab raises it into the lower right of the view, about three fifths of the screen's height, and Tab or Escape lowers it again. While it is up it has the keyboard and the pointer: the player stands still and types on it, line by line, one line to each of its twenty rules and forty characters to a line, as on paper. It can be raised at a terminal too. It has fifty numbered pages, turned with Page Up and Page Down. The pages written on are kept with the session. (Writing with the mouse was tried and dropped as too slow to use.)
 
 ### 2.3 Power
 
@@ -252,6 +258,26 @@ The type of each connection between areas is chosen by the seed:
 Areas on different levels can only be joined by a stairwell or a lift. A stairwell or lift may span many levels. The proportions of each type are open (§7).
 
 Stairs and lifts are grouped into **cores**: each core is its own area, spanning the levels it serves, with its own breaker box and a lobby on each level. Without power a lift stops and its doors stay shut (shaft doors cannot be opened by hand); stairs need no power. A lift need not stop at every level it passes. Beside each plant room a goods lift with hand-worked gates rises from the plant level, running straight from that plant room's supply while a unit there is on line. No two cores stand next to each other. Details are in `docs/area_design.md` §6.
+
+### 3.2.3 Sectors
+
+Decided and built 2026-12-01. The building is divided into **sectors**, and generation lays the sectors out first and grows each one inside its own part of the building.
+
+| Subject | Decision |
+|---|---|
+| Content | A sector is one plant room, its three battery and switchgear rooms, and everything they power. It is self-contained: every sector holds its own climate plant (to be developed further), its own fire suppression plants (which never protect areas beyond the sector) and its own cores and service tunnels |
+| Extent | A sector runs the full height of the building, its plant room beneath it on the plant level |
+| Power | Each battery room feeds one floor of its sector, and the whole of that floor: the three battery rooms stand one on each floor. A core is fed level by level, each level from that floor's battery room, with a breaker box on every level; a lift needs the supply of the level it stands at. The sector's whole load stays within its plant room's supply |
+| Connections | Sectors join only through **sector gates** (`docs/area_design.md` §18): no doorway, core or service tunnel crosses from one sector to another. Two sectors that are neighbours are joined by exactly one gate, on a floor chosen by the seed |
+| Arrangement | Sectors stand on a grid, and each is joined to at most two others, so the sectors form a chain across the grid. The seed may close the chain into a ring where its ends are neighbours; it need not |
+| Locks | Some gates start locked and are opened only with an access file, found on a terminal the player can reach without passing that gate |
+| Unique kinds | One control room and one index room in the building. Media vaults in some sectors, never every one. Each sector its own climate plant. Every other kind is placed anywhere, as before |
+| Lines | Physical lines between sectors run through the gates; the service tunnels stay within their sectors |
+| Count | Two sectors for now. The design is meant to scale: since every sector is self-contained, raising the count repeats the same generation |
+| First sector | Besides the control room and index room, the first sector always holds a storage set and the media handling room: what is needed to find and decrypt the first gate's access file. Every lock file is placed in its lock's own sector or one before it |
+| Gate locks | The first gate always starts locked; each later one at a chance of one in two |
+
+As built: the sectors are laid out one after another, the next growing from a gate beside the area of the sector before that lies farthest toward its place on the grid; each stands in its own column. Districts follow sector and floor; the power terminal's CIRCUITS names a core's level as `CORE C LEVEL 1`. Rings are not built yet: with two sectors there can be none. Placement that fails (a sector boxed in, a load over 3 MW) is tried again with the same seed.
 
 ### 3.3 Generation
 
@@ -432,8 +458,8 @@ terminal-iii/
     generation/
       building_plan.gd          BuildingPlan: the whole building's areas, levels, footprints and doorways
       area_layout.gd            AreaLayout: one area's description from a seed (plain data); carving
-                                methods: corridor maze, control room suite, double-loaded office
-                                corridor, stair core (dog-leg stair in an enclosed well), service
+                                methods: corridor maze, control room suite, office corridors (double-loaded,
+                                comb, open-plan), stair core (dog-leg stair in an enclosed well), service
                                 tunnel (routed corridor with trays, pipes, lamps, chainage), plain hall
                                 (stand-in for the plant room)
       area_builder.gd           AreaBuilder: mesh, collision, fixtures, exits, breaker box, terminal placeholder

@@ -10,6 +10,11 @@ extends Node
 ## would exceed the supply of its plant room. With all its sets on line, a plant room meets the whole
 ## load of its districts (the plan draws them so).
 ##
+## Every area has one circuit, numbered by its id, with its breaker box beside its first doorway;
+## a stair core has one on each level with a lobby, each fed from the battery room of that floor of
+## its sector (the plant level from the ground floor), its box in that lobby. A level the core passes
+## without a lobby is on the circuit of the nearest level with one.
+##
 ## A stopped set must be released (by its release file, decrypted and run at the base terminal,
 ## once files exist)
 ## before it can be started, and then takes two hours to come on line.
@@ -31,12 +36,15 @@ const UNIT_RATING := 500.0
 ## The stages of starting a set and their durations in seconds: two hours from release to on line.
 const RUN_UP := [["PRE-HEATING", 5400.0], ["RUNNING UP", 1200.0], ["SYNCHRONISING", 600.0]]
 
+## Circuits of a stair core's levels are numbered from here (circuit()).
+const LEVEL_CIRCUITS := 1000000
+
 var plan: BuildingPlan
-## Area id -> kW drawn while live.
+## Circuit -> kW drawn while live.
 var load := {}
-## Area id -> id of the area feeding it; -1 for a battery room, fed from the plant.
+## Circuit -> the circuit feeding it; -1 for a battery room, fed from the plant.
 var feeder := {}
-## Area id -> breaker closed.
+## Circuit -> breaker closed.
 var closed := {}
 ## {"number", "plant" (its plant room's id), "state" ("STOPPED", "STARTING", "ON LINE"), "released",
 ## "stage", "remaining"}.
@@ -50,6 +58,8 @@ var unlimited := false:
 		changed.emit()
 
 var _children := {}
+## Stair core id -> the levels it has a lobby on.
+var _lobbies := {}
 
 
 func _init(building_plan: BuildingPlan) -> void:
@@ -61,7 +71,16 @@ func _init(building_plan: BuildingPlan) -> void:
 		if area["kind"] == "plant_room":
 			_add_units(area)
 			continue
-		if area["kind"] == "goods_lift":
+		# A goods lift runs from its plant room, a sector gate on its own: neither has a breaker.
+		if area["kind"] in ["goods_lift", "sector_gate"]:
+			continue
+		if area["kind"] == "stair_core":
+			_lobbies[area["id"]] = range(area["level"], area["level"] + area["levels"]).filter(func(level: int) -> bool: return plan._has_doorway(area, level))
+			for level: int in _lobbies[area["id"]]:
+				var circuit_number := circuit(area["id"], level)
+				load[circuit_number] = maxf(1.0, roundf(area_load(area) / _lobbies[area["id"]].size()))
+				closed[circuit_number] = false
+				_children[circuit_number] = []
 			continue
 		load[area["id"]] = area_load(area)
 		closed[area["id"]] = false
@@ -69,17 +88,24 @@ func _init(building_plan: BuildingPlan) -> void:
 
 	for room in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room"):
 		feeder[room["id"]] = -1
-		var district := plan.fed_areas(room)
+		var district := plan.fed_areas(room).filter(func(a: Dictionary) -> bool: return a["kind"] != "stair_core")
 		district.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return BuildingPlan.separation(a, room) < BuildingPlan.separation(b, room))
 		var placed: Array[Dictionary] = []
 		for area in district:
 			var through: Dictionary = room
-			if not placed.is_empty() and rng.randf() < CHAIN_CHANCE:
+			# The control room straight from its battery room, so that its chain, live at the start, is light.
+			if not placed.is_empty() and rng.randf() < CHAIN_CHANCE and area["id"] != plan.areas[0]["id"]:
 				placed.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return BuildingPlan.separation(a, area) < BuildingPlan.separation(b, area))
 				through = placed[0]
 			feeder[area["id"]] = through["id"]
 			_children[through["id"]].append(area["id"])
 			placed.append(area)
+	# Each level of a core straight from its floor's battery room.
+	for core in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "stair_core"):
+		for level: int in _lobbies[core["id"]]:
+			var room := plan.battery_room(core["sector"], clampi(level, 0, plan.level_count - 1))
+			feeder[circuit(core["id"], level)] = room
+			_children[room].append(circuit(core["id"], level))
 
 	# At the start: the control room and its chain are live, and the battery rooms closed; then
 	# breakers in a seeded order, each only where its feeder is live, until the load nears the first
@@ -102,7 +128,7 @@ func _init(building_plan: BuildingPlan) -> void:
 		for next: int in order:
 			if load_now(first) >= START_LOAD * supply(first):
 				return
-			if not closed[next] and live(feeder[next]) and plan.areas[next]["kind"] != "storage_set":
+			if not closed[next] and live(feeder[next]) and plan.areas[area_of(next)]["kind"] != "storage_set":
 				_try_close(next)
 
 
@@ -110,6 +136,32 @@ func _init(building_plan: BuildingPlan) -> void:
 static func area_load(area: Dictionary) -> float:
 	var floors: int = area["levels"] if area["kind"] == "stair_core" else 1
 	return maxf(1.0, roundf(area["footprint"].get_area() * pow(AreaLayout.CELL_SIZE, 2.0) * floors * LOAD_DENSITY[area["kind"]]))
+
+
+## The circuit of an area on a level: the area's id, or for a stair core, that level's own.
+func circuit(id: int, level: int) -> int:
+	if not _lobbies.has(id):
+		return id
+	var lobbies: Array = _lobbies[id]
+	var nearest: int = lobbies[0]
+	for lobby: int in lobbies:
+		if absi(lobby - level) < absi(nearest - level):
+			nearest = lobby
+	return LEVEL_CIRCUITS + id * 16 + (nearest - BuildingPlan.PLANT_LEVEL)
+
+
+## The area a circuit is in.
+static func area_of(circuit_number: int) -> int:
+	return (circuit_number - LEVEL_CIRCUITS) / 16 if circuit_number >= LEVEL_CIRCUITS else circuit_number
+
+
+## A circuit's name, as CIRCUITS and the FED FROM plates give it: the area, and for a core's level,
+## the level.
+func designation(circuit_number: int) -> String:
+	var name_of: String = plan.areas[area_of(circuit_number)]["designation"]
+	if circuit_number < LEVEL_CIRCUITS:
+		return name_of
+	return "%s LEVEL %d" % [name_of, (circuit_number - LEVEL_CIRCUITS) % 16 + BuildingPlan.PLANT_LEVEL]
 
 
 func _add_units(plant: Dictionary) -> void:
@@ -136,7 +188,7 @@ func has_breaker(id: int) -> bool:
 func load_now(plant := -1) -> float:
 	var sum := 0.0
 	for id: int in load:
-		if live(id) and (plant < 0 or plan.plant_serving(id) == plant):
+		if live(id) and (plant < 0 or plan.plant_serving(area_of(id)) == plant):
 			sum += load[id]
 	return sum
 
@@ -158,7 +210,7 @@ func operate(id: int) -> bool:
 
 
 func _try_close(id: int) -> bool:
-	var plant := plan.plant_serving(id)
+	var plant := plan.plant_serving(area_of(id))
 	if not unlimited and load_now(plant) + _load_brought_on(id) > supply(plant):
 		return false
 	closed[id] = true
@@ -313,24 +365,24 @@ func supplied(id: int) -> bool:
 
 ## What feeds an area, as its breaker box's plate names it.
 func feeder_name(id: int) -> String:
-	return plan.areas[plan.plant_serving(id)]["designation"] if feeder[id] < 0 else plan.areas[feeder[id]]["designation"]
+	return plan.areas[plan.plant_serving(area_of(id))]["designation"] if feeder[id] < 0 else designation(feeder[id])
 
 
 ## The chains as an indented tree from each battery room the plant room serves, each area's state and the load it draws
 ## when live (shown whether or not it is, so the player can plan what to switch); or, given an
-## area's designation, its chain from the battery room down to it.
+## circuit's name (an area, or a level of a core: CORE C LEVEL 1), its chain from the battery room down to it.
 func _circuits_command(interpreter: RefCounted, arguments: Array[String], plant: int) -> String:
 	if not arguments.is_empty():
 		var wanted := " ".join(arguments).to_upper()
-		var found := plan.areas.filter(func(a: Dictionary) -> bool: return a["designation"] == wanted and feeder.has(a["id"]))
+		var found := feeder.keys().filter(func(c: int) -> bool: return designation(c) == wanted)
 		if found.is_empty():
 			return "NO SUCH CIRCUIT: %s." % wanted
 		var chain: Array[int] = []
-		var id: int = found[0]["id"]
+		var id: int = found[0]
 		while id >= 0:
 			chain.push_front(id)
 			id = feeder[id]
-		interpreter.say(plan.areas[plan.plant_serving(chain[0])]["designation"])
+		interpreter.say(plan.areas[plan.plant_serving(area_of(chain[0]))]["designation"])
 		for depth in chain.size():
 			interpreter.say(_circuit_line(chain[depth], depth + 1))
 		return ""
@@ -349,7 +401,7 @@ func _circuits_command(interpreter: RefCounted, arguments: Array[String], plant:
 
 func _circuit_line(id: int, depth: int) -> String:
 	var state := "LIVE" if live(id) else ("OPEN" if not closed[id] else "NO SUPPLY")
-	var indented: String = ("  ".repeat(depth) + plan.areas[id]["designation"]).left(27)
+	var indented: String = ("  ".repeat(depth) + designation(id)).left(27)
 	return "%-27s %-9s %7s" % [indented, state, "%d KW" % load[id]]
 
 

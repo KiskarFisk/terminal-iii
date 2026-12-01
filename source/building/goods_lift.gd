@@ -45,6 +45,7 @@ func operate_gate(level: int) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	check_supply()
 	var target := 1.0 if _gate_open else 0.0
 	# A gate is not drawn shut across the player.
 	if not (target < _gate and _someone_in_gate()):

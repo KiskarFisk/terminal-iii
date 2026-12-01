@@ -34,6 +34,10 @@ var breaker_sound: AudioStreamPlayer3D
 var generators := {}
 ## The live screens of a storage set's terminals, in a storage set.
 var storage_pool: StoragePool
+## Doors between the area's own rooms, as laid out (layout.inner_doors), in the same order.
+var inner_doors: Array[SlidingDoor] = []
+## The large door of a sector gate, in a gate.
+var gate_door: GateDoor
 
 var _blink_wait := 0.0
 
@@ -85,8 +89,14 @@ func set_powered(on: bool) -> void:
 		material.emission_energy_multiplier = material.get_meta("energy") if on else 0.0
 	for terminal in terminals:
 		terminal.set_powered(on)
+	# Stopped and started again rather than paused: a pause set in the frame a sound starts (an area
+	# built without power) does not hold. Each starts again at its own offset, so like machines stay
+	# out of step.
 	for sound in sounds:
-		sound.stream_paused = not on
+		if not on:
+			sound.stop()
+		elif not sound.playing:
+			sound.play(sound.get_meta("offset", 0.0))
 	power_changed.emit(on)
 
 

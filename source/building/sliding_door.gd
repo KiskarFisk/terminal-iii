@@ -26,6 +26,14 @@ var serial := 0
 ## the +Z side]. Each is named on a sign beside the doorway, on the left as one faces it.
 var room_names := []
 var player: Node3D
+## Distance from the door to the wall faces, for its signs and lamps: a door within an area stands
+## in a wall one cell thick.
+var wall_face := WALL_FACE
+## For one door of an interlocked pair (the media handling anteroom): returns the other door, or
+## null while it is not built. Neither opens while the other is open, and a lamp above each shows
+## red while it is held shut.
+var interlock := Callable()
+var _held := false
 
 var _panel := StaticBody3D.new()
 var _open := false
@@ -56,12 +64,13 @@ func _ready() -> void:
 		var face := -1.0 if i == 0 else 1.0
 		var sign := Sign.make(str(room_names[i]), 0.055, Color(0.08, 0.08, 0.08), Color(0.86, 0.85, 0.8))
 		# Left of the doorway as one faces it from this side (the breaker box is on the right).
-		sign.position = Vector3(-face * 1.05, 1.6, face * (WALL_FACE + 0.035))
+		sign.position = Vector3(-face * 1.05, 1.6, face * (wall_face + 0.035))
 		sign.rotation.y = 0.0 if face > 0.0 else PI
 		add_child(sign)
-	if serial > 0:
-		# Above the doorway on the wall face either side: a lamp, red while locked and green once released, and a
-		# plate with the lock's serial. ponytail: the lamp is on no area's circuit yet.
+	if serial > 0 or interlock.is_valid():
+		# Above the doorway on the wall face either side: a lamp, red while locked (or held shut by
+		# its interlock) and green once released, and for a lock a plate with its serial.
+		# ponytail: the lamp is on no area's circuit yet.
 		for face in [-1.0, 1.0]:
 			var lamp_mesh := BoxMesh.new()
 			lamp_mesh.size = Vector3(0.12, 0.06, 0.02)
@@ -69,10 +78,12 @@ func _ready() -> void:
 			var lamp := MeshInstance3D.new()
 			lamp.mesh = lamp_mesh
 			lamp.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-			lamp.position = Vector3(0.3, OPENING_HEIGHT + 0.12, face * (WALL_FACE + 0.035))
+			lamp.position = Vector3(0.3, OPENING_HEIGHT + 0.12, face * (wall_face + 0.035))
 			add_child(lamp)
+			if serial == 0:
+				continue
 			var plate := Sign.make("SERIAL %05d" % serial, 0.06, Color(0.92, 0.9, 0.85), Color(0.12, 0.12, 0.12))
-			plate.position = Vector3(-0.12, OPENING_HEIGHT + 0.12, face * (WALL_FACE + 0.035))
+			plate.position = Vector3(-0.12, OPENING_HEIGHT + 0.12, face * (wall_face + 0.035))
 			plate.rotation.y = 0.0 if face > 0.0 else PI
 			add_child(plate)
 		_show_lamp()
@@ -85,7 +96,7 @@ func unlock() -> void:
 
 
 func _show_lamp() -> void:
-	var colour := Color(0.9, 0.1, 0.05) if locked else Color(0.1, 0.9, 0.2)
+	var colour := Color(0.9, 0.1, 0.05) if locked or _held else Color(0.1, 0.9, 0.2)
 	_lamp_material.albedo_color = colour
 	_lamp_material.emission_enabled = true
 	_lamp_material.emission = colour
@@ -93,14 +104,25 @@ func _show_lamp() -> void:
 
 
 func use() -> void:
-	if locked or _open:
+	if locked or _open or _held:
 		return
 	_open = true
 	_opened_at = Time.get_ticks_msec() / 1000.0
 	_slide(TRAVEL)
 
 
+## Open, or not yet slid fully shut.
+func is_open() -> bool:
+	return _open or _panel.position.x > 0.01
+
+
 func _process(_delta: float) -> void:
+	if interlock.is_valid():
+		var other: Variant = interlock.call()
+		var held: bool = is_instance_valid(other) and other.is_open()
+		if held != _held:
+			_held = held
+			_show_lamp()
 	if not _open or player == null:
 		return
 	var held := Time.get_ticks_msec() / 1000.0 - _opened_at

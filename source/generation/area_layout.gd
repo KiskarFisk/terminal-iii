@@ -578,6 +578,8 @@ static func for_area(plan: BuildingPlan, area: Dictionary, level: int) -> AreaLa
 			layout = generate_maintenance_workshop(seed_value, size, exits_wanted)
 		"staff_facilities":
 			layout = generate_staff_facilities(seed_value, size, exits_wanted)
+		"sector_gate":
+			layout = generate_sector_gate(seed_value, plan, area, exits_wanted)
 		_:
 			push_error("AreaLayout: no layout for kind %s" % area["kind"])
 	return layout
@@ -637,17 +639,27 @@ func _begin(seed_value: int, area_size: Vector2i) -> void:
 	cells.fill(CELL_SOLID)
 
 
-## Office corridors, double-loaded: a corridor two cells wide down the long axis, with a row
-## of offices on each side, each behind a one-cell opening (docs/area_design.md section 3.2).
+## Office corridors (docs/area_design.md section 3.2), in one of three layouts chosen by the seed:
+## double-loaded, comb or open-plan. ponytail: the fourth, a ring round a core, needs the plan to
+## put a stair core inside the area; it waits on that.
 static func generate_offices(seed_value: int, area_size: Vector2i, wanted: Array) -> AreaLayout:
 	var layout := AreaLayout.new()
 	layout._begin(seed_value, area_size)
 	layout.ceiling_height = OFFICE_CEILING
 	layout.floor_colour = Color(0.33, 0.32, 0.36)
 	layout.floor_tile_size = 0.5
-	layout._carve_offices()
+	layout.office_layout = ["double_loaded", "comb", "open_plan"][layout._rng.randi_range(0, 2)]
+	match layout.office_layout:
+		"double_loaded":
+			layout._carve_offices()
+		"comb":
+			layout._carve_comb()
+		"open_plan":
+			layout._carve_open_plan()
 	layout._apply_exits(wanted)
 	layout._place_application_terminals()
+	if layout.office_layout == "open_plan":
+		layout._furnish_open_plan()
 	return layout
 
 
@@ -687,6 +699,101 @@ func _carve_offices() -> void:
 			var centre := (Vector2(from) + Vector2(to) + Vector2.ONE) * 0.5
 			fixtures.append({"position": _metres(centre), "energy": 0.7})
 			along += 4
+
+
+## Office comb: a main corridor two cells wide along one long wall, and dead-end branch corridors
+## off it across the area, each lined on both sides with offices three cells square behind a
+## one-cell opening. A branch with its two rows of offices takes eleven cells of the length.
+## Which of the office layouts was chosen (for office corridors only).
+var office_layout := ""
+
+const COMB_MODULE := 11
+
+
+func _carve_comb() -> void:
+	var frame := _mirrored_frame()
+	var length: int = frame["length"]
+	var breadth: int = frame["breadth"]
+	var cell: Callable = frame["cell"]
+	var modules := (length - 1) / COMB_MODULE
+	var first := 1 + (length - 1 - modules * COMB_MODULE) / 2
+	_open_cells(cell.call(1, 1), cell.call(length - 2, 2))
+	room_cells.append(_rect_between(cell.call(1, 1), cell.call(length - 2, 2)))
+	var lefts := range(4, breadth - 3, 4)
+	for module in modules:
+		var m := first + module * COMB_MODULE
+		_open_cells(cell.call(m + 4, 3), cell.call(m + 5, lefts.back() + 2))
+		for left: int in lefts:
+			# [first row of the office, its opening's row, its back row]
+			for office: Array in [[m, m + 3, m], [m + 7, m + 6, m + 9]]:
+				var from: Vector2i = cell.call(office[0], left)
+				var to: Vector2i = cell.call(office[0] + 2, left + 2)
+				_open_cells(from, to)
+				_open_cells(cell.call(office[1], left + 1), cell.call(office[1], left + 1))
+				room_cells.append(_rect_between(from, to))
+				var back: Vector2i = cell.call(office[2], left + 1)
+				var toward: Vector2i = cell.call(office[2] + signi(office[1] - office[2]), left + 1)
+				_offices.append({"cell": back, "facing": Vector2(toward - back)})
+	_fixture_grid(0.75)
+
+
+## Open-plan office floor: one large room of desk bays divided by partitions 1.2 m high, which the
+## player sees over but cannot pass. Pods of two rows of bays back to back run along the area,
+## with aisles two cells wide between them, along the long walls and across both ends; each bay
+## is three cells square and opens onto its aisle.
+const PARTITION_HEIGHT := 1.2
+const PARTITION_THICKNESS := 0.05
+
+
+func _carve_open_plan() -> void:
+	var frame := _mirrored_frame()
+	var length: int = frame["length"]
+	var breadth: int = frame["breadth"]
+	var cell: Callable = frame["cell"]
+	var s := cell_size
+	_open_cells(cell.call(1, 1), cell.call(length - 2, breadth - 2))
+	room_cells.append(_rect_between(cell.call(1, 1), cell.call(length - 2, breadth - 2)))
+	var pods := (breadth - 4) / 8
+	var pod_first := 3 + (breadth - 4 - pods * 8) / 2
+	var bays := (length - 6) / 3
+	var bay_first := 3 + (length - 6 - bays * 3) / 2
+	var grey := Color(0.5, 0.5, 0.52)
+	var partition := func(along_from: float, across_from: float, along_to: float, across_to: float) -> void:
+		var size_along := maxf(along_to - along_from, PARTITION_THICKNESS)
+		var size_across := maxf(across_to - across_from, PARTITION_THICKNESS)
+		solids.append({"centre": _at((along_from + along_to) * 0.5, (across_from + across_to) * 0.5, PARTITION_HEIGHT * 0.5),
+			"size": Vector3(size_across, PARTITION_HEIGHT, size_along), "yaw": _lengthwise(), "colour": grey})
+	for pod in pods:
+		var p := pod_first + pod * 8
+		var along_from := bay_first * s
+		var along_to := (bay_first + bays * 3) * s
+		# The spine between the two rows, and a divider at either side of every bay.
+		partition.call(along_from, (p + 3) * s, along_to, (p + 3) * s)
+		for bay in bays + 1:
+			var along := (bay_first + bay * 3) * s
+			partition.call(along, p * s, along, (p + 6) * s)
+		for bay in bays:
+			var middle := bay_first + bay * 3 + 1
+			# Each row's back cell, against the spine, facing out to its aisle.
+			for row: Array in [[p + 2, p + 1], [p + 3, p + 4]]:
+				var back: Vector2i = cell.call(middle, row[0])
+				_offices.append({"cell": back, "facing": Vector2(cell.call(middle, row[1]) - back)})
+	_fixture_grid(0.75)
+
+
+## A desk against the back of every bay without an application terminal.
+func _furnish_open_plan() -> void:
+	var taken := props.map(func(p: Dictionary) -> Vector3: return p["position"])
+	for office: Dictionary in _offices:
+		var facing: Vector2 = office["facing"]
+		var at := (Vector2(office["cell"]) + Vector2(0.5, 0.5) - facing * 0.5) * cell_size + facing * 0.45
+		var position := Vector3(at.x, 0.0, at.y)
+		if not taken.has(position):
+			props.append({"kind": "desk", "position": position, "yaw": atan2(facing.x, facing.y)})
+
+
+static func _rect_between(a: Vector2i, b: Vector2i) -> Rect2i:
+	return Rect2i(a.min(b), (a - b).abs() + Vector2i.ONE)
 
 
 ## Application terminals (design specification section 4.2): two offices of each office corridor
@@ -752,6 +859,9 @@ var wall_colour := Color(0.74, 0.73, 0.68)
 var flights: Array[Dictionary] = []
 ## Solid boxes with collision: { "centre": Vector3, "size": Vector3, "yaw": float, "colour": Color }.
 var solids: Array[Dictionary] = []
+## Doors between rooms of one area: { "position" (centre, on the floor), "yaw" (local Z through the
+## door), "interlock": index of the plan doorway it is interlocked with, or -1 }.
+var inner_doors: Array[Dictionary] = []
 ## Signs: { "text", "position" (centre of the face), "yaw" (the face looks along local +Z),
 ## "glyph_height", "ink", "background", "board": bool (mounted on a plate) }.
 var signs: Array[Dictionary] = []
@@ -1388,12 +1498,15 @@ func _exit_clearance() -> Dictionary:
 
 
 ## Canonical cells and metres (along the long axis, across it) to the area's own, with the
-## seed's mirroring either way.
-func _mirrored_frame() -> Dictionary:
-	var along_x := size.x >= size.y
+## seed's mirroring either way. Given the outward side of a doorway, the frame starts (along 0) at
+## that wall instead, whichever axis is the longer.
+func _mirrored_frame(start_wall := Vector2i.ZERO) -> Dictionary:
+	var along_x := size.x >= size.y if start_wall == Vector2i.ZERO else start_wall.x != 0
 	var length := size.x if along_x else size.y
 	var breadth := size.y if along_x else size.x
 	var flip_along := _rng.randi_range(0, 1) == 1
+	if start_wall != Vector2i.ZERO:
+		flip_along = start_wall.x > 0 or start_wall.y > 0
 	var flip_across := _rng.randi_range(0, 1) == 1
 	var s := cell_size
 	var cell := func(along: int, across: int) -> Vector2i:
@@ -2331,7 +2444,8 @@ func _furnish_media_vault() -> void:
 			_put(wall_at + inward * 0.86, across, 1.1, 0.01, 0.04, 0.3, Color(0.03, 0.03, 0.03))
 			_lamp(wall_at + inward * 0.856, across + 0.25, 1.3, facing, LAMP_GREEN)
 	_place_terminal("MEDIA TERMINAL", ["TAPE DRIVES READY", "NO VOLUME MOUNTED", "", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""],
-		[[wall_at + inward * 0.45, mid, facing], [wall_at + inward * 0.45, mid + 3.0, facing]])
+		[[wall_at + inward * 0.45, mid, facing], [wall_at + inward * 0.45, mid + 3.0, facing], [wall_at + inward * 0.45, mid - 3.6, facing],
+		[wall_at + inward * 0.45, mid + 4.5, facing]])
 	# Tubes run down every aisle, so the 2.2 m shelving shades no row; the station has rows 3 m apart.
 	var rows := _spread(s + 1.2, across_end - 1.2, 2.2)
 	var lit: Array = [[vault, []], [station, _spread(s + 0.5, across_end - 0.5, 3.0)]]
@@ -2424,11 +2538,28 @@ func _furnish_battery_room(fed: Array) -> void:
 # The anteroom (bench, shoe-cover dispenser) and the clean room: benches with duplicating units
 # along one long wall, racks of spare portable drives and shelves of blank tapes along the other,
 # and the duplication station at the far end. White, bright and seamless.
-# ponytail: the anteroom is the first room, not a passage between two doors; the plan places
-# the doorways anywhere on the area's walls.
+# The room has one doorway (the plan attaches nothing else to it), and the anteroom is laid
+# against the wall it is in, so the anteroom is a passage between two doors: the doorway, and a
+# sliding door into the clean room, interlocked with it so only one is open at a time.
 
 static func generate_media_handling(seed_value: int, area_size: Vector2i, wanted: Array) -> AreaLayout:
-	var layout := _divided(seed_value, area_size, wanted, [0.15], 2.7)
+	var layout := AreaLayout.new()
+	layout._begin(seed_value, area_size)
+	layout.ceiling_height = 2.7
+	layout._mirrored_frame(wanted[0]["side"] if not wanted.is_empty() else Vector2i.ZERO)
+	layout._carve_rooms([0.15])
+	# One cell of the two-cell opening is walled again; the door stands in the other, under a lintel.
+	var shut: Vector2i = layout._openings[1]
+	layout.cells[shut.y * layout.size.x + shut.x] = CELL_SOLID
+	var door := (Vector2(layout._openings[0]) + Vector2(0.5, 0.5)) * layout.cell_size
+	var through := layout._facing(1.0, 0.0)
+	layout.inner_doors.append({"position": Vector3(door.x, 0.0, door.y), "yaw": _yaw(through),
+		"interlock": wanted[0]["doorway"] if not wanted.is_empty() else -1})
+	var head := layout.ceiling_height - SlidingDoor.OPENING_HEIGHT
+	layout.solids.append({"centre": Vector3(door.x, SlidingDoor.OPENING_HEIGHT + head * 0.5, door.y),
+		"size": Vector3(layout.cell_size, head, layout.cell_size), "yaw": 0.0, "colour": Color(0.88, 0.88, 0.86)})
+	layout._apply_exits(wanted)
+	layout._clear = layout._exit_clearance()
 	layout.floor_colour = Color(0.82, 0.82, 0.8)
 	layout.floor_tile_size = 1000.0
 	layout.wall_colour = Color(0.88, 0.88, 0.86)
@@ -2626,3 +2757,52 @@ func _furnish_staff_facilities() -> void:
 		if not stalls.is_empty():
 			_put(stalls.back() + 0.5, across_end - 0.75, 0.15, 0.04, 1.8, 1.5, Color(0.6, 0.62, 0.6))
 	_fixture_grid(0.9, Color(1.0, 0.86, 0.68), 0.2)
+
+
+# --- Sector gate (section 18) ----------------------------------------------
+#
+# The checkpoint between two sectors: a long room entered at each end from its sector through an
+# ordinary door, and across its middle a wall with the large door (GateDoor) in an opening 5 m wide
+# and 4 m high, its leaves parting into the wall either side. Above the door on each face, the name
+# of the sector beyond.
+
+## The gate door: { "position", "yaw" (local Z through it), "beyond": [sector seen from -Z, from +Z],
+## "doorway": the plan doorway into each half }, or empty.
+var gate_door := {}
+
+const GATE_OPENING_CELLS := 4
+## The height of the gate door's opening, m (GateDoor).
+const GATE_OPENING_HEIGHT := 4.0
+
+
+static func generate_sector_gate(seed_value: int, plan: BuildingPlan, area: Dictionary, wanted: Array) -> AreaLayout:
+	var layout := _divided(seed_value, area["footprint"].size, wanted, [], BuildingPlan.STOREY_HEIGHT - SLAB)
+	# Self-powered: no breaker box, and no sector's circuit.
+	layout.has_breaker = false
+	layout.floor_colour = Color(0.4, 0.4, 0.38)
+	layout.floor_tile_size = 1000.0
+	var length: int = layout._frame["length"]
+	var breadth: int = layout._frame["breadth"]
+	var cell: Callable = layout._frame["cell"]
+	var s := layout.cell_size
+	var middle := length / 2
+	var first_open := (breadth - GATE_OPENING_CELLS) / 2
+	for across in range(1, breadth - 1):
+		if across < first_open or across >= first_open + GATE_OPENING_CELLS:
+			var here: Vector2i = cell.call(middle, across)
+			layout.cells[here.y * layout.size.x + here.x] = CELL_SOLID
+	var centre := layout._at((middle + 0.5) * s, breadth * s * 0.5)
+	var head := layout.ceiling_height - GATE_OPENING_HEIGHT
+	layout.solids.append({"centre": centre + Vector3.UP * (GATE_OPENING_HEIGHT + head * 0.5),
+		"size": Vector3(GATE_OPENING_CELLS * s, head, s), "yaw": layout._lengthwise(), "colour": layout.wall_colour})
+	# The sector beyond each face: seen from the low end of the room (local -Z), the sector at the high end.
+	var through := layout._facing(1.0, 0.0)
+	var beyond := ["", ""]
+	for exit in layout.exits:
+		var doorway: Dictionary = plan.doorways[exit["doorway"]]
+		var other: Dictionary = plan.areas[doorway["b"] if doorway["a"] == area["id"] else doorway["a"]]
+		var high: bool = (exit["position"] - centre).dot(through) > 0.0
+		beyond[0 if high else 1] = BuildingPlan.sector_name(other["sector"])
+	layout.gate_door = {"position": centre, "yaw": _yaw(through), "beyond": beyond}
+	layout._fixture_grid(0.9)
+	return layout

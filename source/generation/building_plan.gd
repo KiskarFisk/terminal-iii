@@ -11,13 +11,16 @@ extends RefCounted
 ## several levels, and an area taller than one storey spans two. Areas on the same
 ## level never overlap.
 ##
-## Placement grows the building outward: the control room first, then a stair core
-## beside it rising through every level, then every other area attached to the side
-## of one already placed on its level, with a doorway in the shared wall. Where two
-## areas on a level touch without a doorway, one is sometimes added, forming loops.
-## Service tunnels are placed after, routed through the space between the areas. Last the plant
-## level, two storeys below ground: the battery rooms are grouped among plant rooms, the districts
-## drawn, and each plant room placed beside a stair core reaching down from the ground floor.
+## The building is divided into sectors (design specification section 3.2.3), laid out one after
+## another as a chain across a grid. Each sector is grown in turn: the first from the control room,
+## each later one from a sector gate leading out of the sector before it, on a floor the seed
+## chooses. Within a sector, placement grows outward: a stair core beside its first area rising
+## through every level, then every other area attached to the side of one of the sector's areas
+## already placed on its level, with a doorway in the shared wall; where two of them touch without a
+## doorway, one is sometimes added, forming loops; service tunnels routed between them; and last its
+## plant room on the plant level, beside a stair core reaching down from the ground floor. A sector
+## stands in its own column: no area of it lies over or under another sector's, on any level.
+## Every battery room feeds its sector's floor.
 
 ## Kind -> { "size_min", "size_max" (cells, including the area's own outer wall), "levels" }.
 const KINDS := {
@@ -39,6 +42,9 @@ const KINDS := {
 	"media_vault": {"size_min": Vector2i(20, 16), "size_max": Vector2i(28, 22), "levels": 1},
 	## Sizes follow from the grid of halls (AreaLayout.storage_set_size()): three or four columns, two or three rows.
 	"storage_set": {"size_min": Vector2i(34, 118), "size_max": Vector2i(44, 174), "levels": 1},
+	## The checkpoint between two sectors (docs/area_design.md section 18): about 19 m by 10 m inside,
+	## laid lengthwise from one sector to the next, wide enough for the large door's leaves to part into its walls.
+	"sector_gate": {"size_min": Vector2i(17, 10), "size_max": Vector2i(17, 10), "levels": 1},
 }
 ## Test configuration (design notes: a step toward the real size, still to grow). Levels 0 to
 ## LEVEL_COUNT - 1 above ground; the plant level below them.
@@ -46,25 +52,45 @@ const LEVEL_COUNT := 3
 ## The plant level: the floor of the plant rooms, two storeys below ground, their hall filling both
 ## basement storeys (docs/area_design.md section 4.1). Nothing else stands there but the cores down.
 const PLANT_LEVEL := -2
-## One climate plant (it holds the environmental terminal); fire suppression plants and cable vaults
-## one per district; three transmission rooms; one index room, placed near the control room; about
-## one battery and switchgear room per megawatt of load; one media vault; one media handling room
-## (docs/area_design.md sections 8 to 15); three storage sets (section 2). Plant rooms are not
-## counted here: they follow from the battery rooms and the load.
-const REQUIRED := {"storage_set": 3, "control_room": 1, "stair_core": 4, "office_corridors": 6, "climate_plant": 1, "fire_suppression": 4,
-	"transmission_room": 3, "index_room": 1, "cable_vault": 4, "media_vault": 1,
-	"battery_room": 5, "media_handling": 1}
+## Sectors in the building (design specification section 3.2.3). Every sector is self-contained, so
+## the count may be raised.
+const SECTOR_COUNT := 2
+## In every sector, besides a battery and switchgear room on each floor: its climate plant, two fire
+## suppression plants protecting the sector alone, and two stair cores (the first beside the sector's
+## first area). The plant room's core follows from the plant room.
+const PER_SECTOR := {"climate_plant": 1, "fire_suppression": 2, "stair_core": 2}
+## Placed each in whichever sector has the least load so far, so that the sectors' loads stay even:
+## three storage sets (section 2), the office corridors, three transmission rooms, cable vaults and a
+## media handling room, with the additional slots.
+const SHARED := {"storage_set": 3, "office_corridors": 6, "transmission_room": 3, "cable_vault": 4, "media_handling": 1}
+## In the first sector, from the shared kinds: what opening the first gate needs, a storage set to
+## hold its access file and a media handling room to decrypt it (design specification section 3.2.3).
+const FIRST_SECTOR := ["storage_set", "media_handling"]
+## Chance that a gate after the first starts locked; the first always does.
+const GATE_LOCK_CHANCE := 0.5
+## One in the building, in the first sector: the control room and, near it, the index room.
+const UNIQUE_KINDS := ["control_room", "index_room"]
+## The least of each kind in the whole building (plant rooms and goods lifts follow from the sectors).
+## Media vaults stand in some sectors, never in every one (but in the one sector of a building of one).
+const REQUIRED := {"control_room": 1, "index_room": 1, "media_vault": 1,
+	"battery_room": LEVEL_COUNT * SECTOR_COUNT, "climate_plant": SECTOR_COUNT, "fire_suppression": 2 * SECTOR_COUNT,
+	"stair_core": 2 * SECTOR_COUNT, "sector_gate": SECTOR_COUNT - 1,
+	"storage_set": 3, "office_corridors": 6, "transmission_room": 3, "cable_vault": 4, "media_handling": 1}
 ## Additional slots: workshops and staff facilities (docs/area_design.md sections 16 and 17), and
 ## further office corridors.
 const ADDITIONAL_SLOTS := 10
-## Each plant room: six units of 500 kW. It serves at most PLANT_ROOMS_SERVED battery rooms, whose
+## Each plant room: six units of 500 kW. It serves its sector's battery rooms, one to a floor, whose
 ## districts together never draw more than this.
 const PLANT_CAPACITY := 3000.0
-const PLANT_ROOMS_SERVED := 3
+const PLANT_ROOMS_SERVED := LEVEL_COUNT
 const ADDITIONAL_KINDS := ["staff_facilities", "maintenance_workshop", "office_corridors"]
 ## Kinds that are locked areas: every doorway into them is locked, and nothing else is attached to
 ## them, so the lock never cuts off any other area (docs/area_design.md section 13).
 const LOCKED_KINDS := ["media_vault"]
+## Kinds with fixed doorways, which nothing else is attached to: the locked kinds, the media handling
+## room, entered through its anteroom (docs/area_design.md section 15), and the sector gate, with one
+## doorway into each of its sectors.
+const DEAD_END_KINDS := ["media_vault", "media_handling", "sector_gate"]
 ## Kinds placed near the start: beside the control room or one of its neighbours, on level 0.
 const NEAR_START := ["index_room"]
 ## A doorway is kept this many cells from the ends of the shared wall, so the breaker box
@@ -80,27 +106,53 @@ const ATTACH_ATTEMPTS := 60
 var seed_value: int
 var level_count := LEVEL_COUNT
 ## Each area: { "id": int, "kind": String, "designation": String, "level": int,
-## "levels": int, "footprint": Rect2i }.
+## "levels": int, "footprint": Rect2i, "sector": int (-1 for a sector gate, which belongs to
+## neither; its "sectors" are the two it joins) }.
 var areas: Array[Dictionary] = []
 ## Each doorway: { "a": id, "b": id, "level": int, "cell": Vector2i (the cell of area a at
 ## the shared wall), "side": Vector2i (outward from a, toward b), "locked": bool }.
 var doorways: Array[Dictionary] = []
-## Area id -> id of the battery room whose district it is in (every area but the plant rooms and
-## the battery rooms).
+## Area id -> id of the battery room whose district it is in: that of its sector and floor (every
+## area but the plant rooms, battery rooms, goods lifts and gates).
 var districts := {}
 ## Battery room id -> id of the plant room serving it.
 var plant_of_room := {}
+## Each sector's place on the grid of sectors, by sector number.
+var sector_cells: Array[Vector2i] = []
+## How many placements it took (the rest failed and were tried again).
+var tries := 1
 
 var _rng := RandomNumberGenerator.new()
 var _designation_counts := {}
+## Set when placement failed (a core left opening on one level only, a sector that would not open
+## or fit, a sector's load beyond its plant room): it is tried again.
+var _failed := false
+## The sector being grown, which areas added belong to; -1 while none is.
+var _sector := -1
+
+
+## Placement is retried, the same seed drawing again, in the rare case that it fails.
+const PLACEMENT_TRIES := 20
 
 
 static func generate(seed_value: int) -> BuildingPlan:
-	var plan := BuildingPlan.new()
-	plan.seed_value = seed_value
-	plan._rng.seed = seed_value
-	plan._place()
+	var plan: BuildingPlan
+	for attempt in PLACEMENT_TRIES:
+		plan = BuildingPlan.new()
+		plan.seed_value = seed_value
+		plan._rng.seed = seed_value if attempt == 0 else hash([seed_value, attempt])
+		plan._place()
+		plan.tries = attempt + 1
+		if not plan._failed:
+			break
+	if plan._failed:
+		push_error("BuildingPlan: placement failed (seed %d)" % seed_value)
 	return plan
+
+
+## A sector's name on signs and terminals: SECTOR A, SECTOR B, ...
+static func sector_name(sector: int) -> String:
+	return "SECTOR " + char(65 + sector)
 
 
 func occupies(area: Dictionary, level: int) -> bool:
@@ -124,10 +176,11 @@ func accepts_doorway(area: Dictionary, level: int) -> bool:
 	return level == area["level"]
 
 
+## The areas a new area may be attached to on the level: those of the sector being grown.
 func _doorway_hosts(level: int) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for area in areas:
-		if accepts_doorway(area, level) and not LOCKED_KINDS.has(area["kind"]):
+		if accepts_doorway(area, level) and not DEAD_END_KINDS.has(area["kind"]) and area["sector"] == _sector:
 			result.append(area)
 	return result
 
@@ -171,33 +224,156 @@ func bounds() -> Rect2i:
 # ---------------------------------------------------------------------------
 
 func _place() -> void:
-	_add_area("control_room", 0, 1, Rect2i(Vector2i.ZERO, _random_size("control_room")))
-	_attach("stair_core", 0, level_count)
-	for kind: String in NEAR_START:
-		var near := _doorway_hosts(0).filter(func(a: Dictionary) -> bool: return hops_between(0, a["id"]) <= 1)
-		if not _attach(kind, 0, KINDS[kind]["levels"], 0, 1, near):
-			_attach_somewhere(kind, [0], KINDS[kind]["levels"])
+	var lists := _sector_kinds()
+	for sector in SECTOR_COUNT:
+		_sector = sector
+		var kinds: Array = lists[sector]
+		if sector == 0:
+			sector_cells.append(Vector2i.ZERO)
+			_add_area("control_room", 0, 1, Rect2i(Vector2i.ZERO, _random_size("control_room")))
+			_attach("stair_core", 0, level_count)
+			for kind: String in NEAR_START:
+				var near := _doorway_hosts(0).filter(func(a: Dictionary) -> bool: return hops_between(0, a["id"]) <= 1)
+				if not _attach(kind, 0, KINDS[kind]["levels"], 0, 1, near):
+					_attach_somewhere(kind, [0], KINDS[kind]["levels"])
+		elif not _open_sector(kinds):
+			_failed = true
+			return
+		_grow(kinds)
+		_join_core_levels()
+		_add_loops()
+		_place_tunnels()
+		var rooms := areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room" and a["sector"] == sector)
+		_place_plant(rooms.map(func(a: Dictionary) -> int: return a["id"]), sector == 0)
+	_sector = -1
+	# ponytail: no ring yet; with two sectors there can be none. Closing the chain where its ends
+	# are neighbours (at a chance, never as a rule) waits on more sectors.
+	_draw_districts()
+	_lock_locked_kinds()
+	_lock_control_room_door()
 
-	var kinds: Array[String] = []
-	for kind: String in REQUIRED:
-		if kind == "control_room" or NEAR_START.has(kind):
-			continue
-		for i in REQUIRED[kind] - (1 if kind == "stair_core" else 0):
-			kinds.append(kind)
+
+## The kinds each sector is to hold, besides its first area (and, in the first, the control room and
+## the index room): its own kinds, a battery room for each floor ("battery_room@N"), the media vaults
+## in some of the sectors, and the shared kinds spread so that the sectors' loads come out even.
+func _sector_kinds() -> Array:
+	var lists := []
+	var loads: Array[float] = []
+	for sector in SECTOR_COUNT:
+		var kinds := []
+		for kind: String in PER_SECTOR:
+			for i in PER_SECTOR[kind]:
+				kinds.append(kind)
+		for floor in level_count:
+			kinds.append("battery_room@%d" % floor)
+		lists.append(kinds)
+		loads.append(0.0)
+	loads[0] += _expected_load("control_room") + _expected_load("index_room")
+	var vaults := maxi(1, _rng.randi_range(1, SECTOR_COUNT - 1))
+	var holders := _shuffled_range(0, SECTOR_COUNT - 1).slice(0, vaults)
+	for sector: int in holders:
+		lists[sector].append("media_vault")
+	var shared := []
+	for kind: String in SHARED:
+		for i in SHARED[kind]:
+			shared.append(kind)
+	for kind: String in FIRST_SECTOR:
+		shared.erase(kind)
+		lists[0].append(kind)
+		loads[0] += _expected_load(kind)
 	for i in ADDITIONAL_SLOTS:
-		kinds.append(ADDITIONAL_KINDS[_rng.randi_range(0, ADDITIONAL_KINDS.size() - 1)])
-	_shuffle(kinds)
+		shared.append(ADDITIONAL_KINDS[_rng.randi_range(0, ADDITIONAL_KINDS.size() - 1)])
+	_shuffle(shared)
+	shared.sort_custom(func(a: String, b: String) -> bool: return _expected_load(a) > _expected_load(b))
+	for kind: String in shared:
+		var lightest := loads.find(loads.min())
+		lists[lightest].append(kind)
+		loads[lightest] += _expected_load(kind)
+	for kinds: Array in lists:
+		_shuffle(kinds)
+	return lists
+
+
+## The load of an area of the kind at its middle size, kW.
+func _expected_load(kind: String) -> float:
+	var size: Vector2i = (KINDS[kind]["size_min"] + KINDS[kind]["size_max"]) / 2
+	return PowerSystem.area_load({"kind": kind, "levels": 1, "footprint": Rect2i(Vector2i.ZERO, size)})
+
+
+## Opens the sector being grown out of the one before it: a step on the grid of sectors to a free
+## place beside the last; on a floor chosen by the seed, a sector gate beside an area of the sector
+## before, laid lengthwise toward the new place; and the new sector's first area beyond the gate,
+## with a stair core beside it through every level. False if no floor and area allows it.
+func _open_sector(kinds: Array) -> bool:
+	var previous := _sector - 1
+	var steps: Array[Vector2i] = []
+	for direction in AreaLayout.DIRECTIONS:
+		if not sector_cells.has(sector_cells[previous] + direction):
+			steps.append(direction)
+	if steps.is_empty():
+		return false
+	var direction: Vector2i = steps[_rng.randi_range(0, steps.size() - 1)]
+	sector_cells.append(sector_cells[previous] + direction)
+	var first_kind := ""
+	for kind: String in kinds:
+		if kind in ["office_corridors", "staff_facilities", "maintenance_workshop", "transmission_room", "cable_vault"]:
+			first_kind = kind
+			break
+	if first_kind == "":
+		first_kind = "office_corridors"
+	else:
+		kinds.erase(first_kind)
+	var gate_size: Vector2i = KINDS["sector_gate"]["size_min"]
+	if direction.y != 0:
+		gate_size = Vector2i(gate_size.y, gate_size.x)
+	for floor: int in _shuffled_range(0, level_count - 1):
+		# The areas of the sector before on this floor, farthest toward the new place first.
+		var hosts := areas.filter(func(a: Dictionary) -> bool:
+			return a["sector"] == previous and accepts_doorway(a, floor) and not DEAD_END_KINDS.has(a["kind"]) and not CORE_KINDS.has(a["kind"]) and not is_tunnel(a))
+		hosts.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return Vector2(a["footprint"].end + a["footprint"].position).dot(Vector2(direction)) > Vector2(b["footprint"].end + b["footprint"].position).dot(Vector2(direction)))
+		for host: Dictionary in hosts.slice(0, 6):
+			for attempt in 12:
+				var gate_rect := _beside(host["footprint"], gate_size, direction)
+				var gate_record := {"kind": "sector_gate", "footprint": gate_rect}
+				if not _free(gate_rect, floor, 1) or _doorway_choices(host, gate_record).is_empty():
+					continue
+				var first_rect := _beside(gate_rect, _random_size(first_kind), direction)
+				if not _free(first_rect, floor, 1) or _doorway_choices(gate_record, {"kind": first_kind, "footprint": first_rect}).is_empty():
+					continue
+				_sector = -1
+				var gate := _add_area("sector_gate", floor, 1, gate_rect)
+				gate["sectors"] = [previous, previous + 1]
+				# Opened with an access file (design specification section 3.2.3).
+				gate["locked"] = previous == 0 or _rng.randf() < GATE_LOCK_CHANCE
+				_sector = previous + 1
+				_add_doorway(host, gate, floor)
+				var first := _add_area(first_kind, floor, 1, first_rect)
+				_add_doorway(gate, first, floor)
+				return _attach("stair_core", floor, level_count, 0, 1, [first])
+	return false
+
+
+## Grows the sector from what it already holds: every kind of its list attached somewhere in it.
+func _grow(kinds: Array) -> void:
 	# Further cores go halfway through: late enough to find areas to open onto, early enough
 	# for the areas placed after them to give them lobbies on their other levels.
 	var cores := kinds.filter(func(kind: String) -> bool: return kind == "stair_core")
 	kinds = kinds.filter(func(kind: String) -> bool: return kind != "stair_core")
-	for core in cores:
+	# The sector's first core is already placed.
+	for core in cores.slice(1):
 		kinds.insert(kinds.size() / 2, core)
 
 	# Every level above the ground gets an ordinary area first, so that no level holds only a core.
 	var first_on_level := range(1, level_count)
-	for kind in kinds:
+	for entry: String in kinds:
+		var kind := entry.get_slice("@", 0)
 		var spans: int = KINDS[kind]["levels"]
+		if entry.contains("@"):
+			# A battery room on its own floor: without it the floor has no supply.
+			if not _attach_somewhere(kind, [int(entry.get_slice("@", 1))], spans, false):
+				_failed = true
+			continue
 		if kind == "stair_core":
 			# The chosen span of levels first; if the core fits nowhere for it, each pair of
 			# adjacent levels in turn.
@@ -216,12 +392,6 @@ func _place() -> void:
 			preferred = [first_on_level.pop_front()]
 		var levels := preferred + _shuffled_range(0, top)
 		_attach_somewhere(kind, levels, spans)
-	_join_core_levels()
-	_add_loops()
-	_place_tunnels()
-	_place_plants()
-	_lock_locked_kinds()
-	_lock_control_room_door()
 
 
 func _random_size(kind: String) -> Vector2i:
@@ -241,19 +411,29 @@ func _designation(kind: String) -> String:
 	if kind == "stair_core":
 		return "CORE " + char(64 + number)
 	var title := kind.replace("_", " ").to_upper()
-	return title if REQUIRED.get(kind, 0) == 1 and not ADDITIONAL_KINDS.has(kind) else "%s %d" % [title, number]
+	return title if UNIQUE_KINDS.has(kind) else "%s %d" % [title, number]
 
 
+## Adds an area to the sector being grown.
 func _add_area(kind: String, level: int, levels: int, footprint: Rect2i) -> Dictionary:
 	var area := {"id": areas.size(), "kind": kind, "designation": _designation(kind),
-		"level": level, "levels": levels, "footprint": footprint}
+		"level": level, "levels": levels, "footprint": footprint, "sector": _sector}
 	areas.append(area)
 	return area
 
 
-## True when the footprint overlaps no area on any of the given levels.
+## True when the footprint overlaps no area on any of the given levels, nor, while a sector is
+## being grown, any other sector's area on any level (each sector stands in its own column).
 func _free(footprint: Rect2i, first_level: int, levels: int) -> bool:
 	for area in areas:
+		if _sector >= 0 and area["sector"] >= 0 and area["sector"] != _sector:
+			if is_tunnel(area):
+				for cell: Vector2i in area["cells"]:
+					if footprint.has_point(cell):
+						return false
+			elif area["footprint"].intersects(footprint):
+				return false
+			continue
 		var top: int = area["level"] + area["levels"] - 1
 		if top < first_level or area["level"] > first_level + levels - 1:
 			continue
@@ -292,7 +472,7 @@ func _attach_somewhere(kind: String, levels: Array, spans: int, report := true) 
 			if _attach(kind, level, spans, levels[0]):
 				return true
 	if report:
-		push_error("BuildingPlan: no room to place %s (seed %d)" % [kind, seed_value])
+		_failed = true
 	return false
 
 
@@ -449,7 +629,7 @@ func _shuffled_range(from: int, to: int) -> Array:
 ## without a doorway, one is added to any area it touches there.
 func _join_core_levels() -> void:
 	for core in areas:
-		if core["kind"] != "stair_core":
+		if core["kind"] != "stair_core" or core["sector"] != _sector:
 			continue
 		for level in range(core["level"], core["level"] + core["levels"]):
 			if _has_doorway(core, level):
@@ -482,7 +662,7 @@ func _complete_core(core: Dictionary) -> void:
 			if _free(footprint, level, 1):
 				_add_doorway(core, _add_area(kind, level, 1, footprint), level)
 				return
-	push_error("BuildingPlan: %s opens on one level only (seed %d)" % [core["designation"], seed_value])
+	_failed = true
 
 
 ## One doorway of the control room, not into a core, stays locked until access files exist
@@ -572,7 +752,12 @@ func hops_between(from_id: int, to_id: int) -> int:
 
 
 func _place_tunnels() -> void:
-	var number := 0
+	var number := areas.filter(func(a: Dictionary) -> bool: return is_tunnel(a)).size()
+	# Never through another sector's column, on any level.
+	var foreign := {}
+	for level in range(PLANT_LEVEL, level_count):
+		for cell: Vector2i in _occupied_cells(level, true):
+			foreign[cell] = true
 	for level in level_count:
 		var placed := 0
 		var hosts := _doorway_hosts(level).filter(func(a: Dictionary) -> bool: return not is_tunnel(a))
@@ -585,7 +770,7 @@ func _place_tunnels() -> void:
 		_shuffle(pairs)
 		# A centre-line cell is clear when it and its eight neighbours are free: the occupied cells
 		# grown by one, made once for the level and grown again round each tunnel placed.
-		var blocked := _grown(_occupied_cells(level))
+		var blocked := _grown(_occupied_cells(level).merged(foreign))
 		for pair: Array in pairs:
 			if placed >= TUNNELS_PER_LEVEL:
 				break
@@ -676,10 +861,12 @@ func _tunnel_end(area: Dictionary, toward: Dictionary, level: int) -> Dictionary
 	return {"wall": wall, "side": side, "door": wall + side, "inside": wall + side * 2}
 
 
-## Every cell occupied on a level by an area or tunnel.
-func _occupied_cells(level: int) -> Dictionary:
+## Every cell occupied on a level by an area or tunnel (with `foreign`, of other sectors only).
+func _occupied_cells(level: int, foreign := false) -> Dictionary:
 	var result := {}
 	for area in areas_on(level):
+		if foreign and (area["sector"] < 0 or area["sector"] == _sector):
+			continue
 		if is_tunnel(area):
 			for cell: Vector2i in area["cells"]:
 				result[cell] = true
@@ -749,7 +936,7 @@ func _lock_locked_kinds() -> void:
 
 
 ## Kinds no fire suppression plant protects.
-const UNPROTECTED_KINDS := ["stair_core", "service_tunnel", "fire_suppression"]
+const UNPROTECTED_KINDS := ["stair_core", "service_tunnel", "fire_suppression", "sector_gate"]
 
 
 ## The areas a fire suppression plant floods in a fire: of every area but the cores, the tunnels
@@ -759,8 +946,9 @@ func protected_zones(plant: Dictionary) -> Array[Dictionary]:
 	return _nearest_served(plant, UNPROTECTED_KINDS)
 
 
-## Kinds no battery and switchgear room feeds: the plant rooms are on the station supply.
-const UNFED_KINDS := ["plant_room", "battery_room", "goods_lift"]
+## Kinds no battery and switchgear room feeds: the plant rooms are on the station supply, and a
+## sector gate on its own.
+const UNFED_KINDS := ["plant_room", "battery_room", "goods_lift", "sector_gate"]
 
 
 ## The areas a battery and switchgear room feeds: its district (docs/area_design.md section 14).
@@ -772,6 +960,14 @@ func fed_areas(room: Dictionary) -> Array[Dictionary]:
 	return result
 
 
+## The battery room feeding a floor of a sector, or -1.
+func battery_room(sector: int, floor: int) -> int:
+	for area in areas:
+		if area["kind"] == "battery_room" and area["sector"] == sector and area["level"] == floor:
+			return area["id"]
+	return -1
+
+
 ## The plant room serving an area: through its battery room, or the area's own if it is a battery room.
 func plant_serving(id: int) -> int:
 	return plant_of_room.get(districts.get(id, id), -1)
@@ -781,110 +977,38 @@ func plant_serving(id: int) -> int:
 # The plant level (docs/area_design.md sections 4.1 and 14)
 # ---------------------------------------------------------------------------
 
-## Groups the battery rooms among plant rooms and draws the districts so that no plant room's
-## districts draw more than it can give; then places each group's plant room on the plant level,
-## beside a stair core down from the ground floor. The first group, the one serving the control
-## room, has its plant room beneath the area around the control room.
-func _place_plants() -> void:
-	var rooms := areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room")
-	var total := 0.0
+
+## Gives every fed area to the battery room of its sector and floor (a core, spanning floors, to that
+## of its lowest floor above ground, until cores are fed level by level), and each battery room to
+## its sector's plant room. Placement fails if a sector's load would exceed its plant room's supply.
+func _draw_districts() -> void:
+	var rooms := {}
+	var plants := {}
 	for area in areas:
-		if not UNFED_KINDS.has(area["kind"]):
-			total += PowerSystem.area_load(area)
-	var count := maxi(ceili(rooms.size() / float(PLANT_ROOMS_SERVED)), ceili(total / PLANT_CAPACITY))
-	var groups: Array = []
-	# A margin for the plant level's own cores, placed after the districts are first drawn.
-	while true:
-		groups = _group_rooms(rooms, count)
-		if _draw_districts(groups, PLANT_CAPACITY - 50.0) or count >= rooms.size():
-			break
-		count += 1
-	var first := groups.filter(func(group: Array) -> bool: return group.has(districts.get(0)))
-	if not first.is_empty():
-		groups.erase(first[0])
-		groups.push_front(first[0])
-	for i in groups.size():
-		_place_plant(groups[i], i == 0)
-	if not _draw_districts(groups, PLANT_CAPACITY):
-		push_error("BuildingPlan: a plant room's districts exceed its supply (seed %d)" % seed_value)
-
-
-## The battery rooms (their ids) in count groups of at most PLANT_ROOMS_SERVED, near one another:
-## each group grows from a room as far as can be from the others' first rooms, the first from the
-## room nearest the control room.
-func _group_rooms(rooms: Array, count: int) -> Array:
-	var by_distance := rooms.duplicate()
-	by_distance.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return separation(a, areas[0]) < separation(b, areas[0]))
-	var seeds: Array = [by_distance[0]]
-	while seeds.size() < count:
-		var farthest: Dictionary = {}
-		var farthest_distance := -1.0
-		for room: Dictionary in rooms:
-			if seeds.has(room):
-				continue
-			var nearest := INF
-			for chosen: Dictionary in seeds:
-				nearest = minf(nearest, separation(room, chosen))
-			if nearest > farthest_distance:
-				farthest = room
-				farthest_distance = nearest
-		seeds.append(farthest)
-	var groups: Array = []
-	for chosen: Dictionary in seeds:
-		groups.append([chosen["id"]])
-	var rest := rooms.filter(func(room: Dictionary) -> bool: return not seeds.has(room))
-	for room: Dictionary in rest:
-		var best := -1
-		for g in groups.size():
-			if groups[g].size() >= PLANT_ROOMS_SERVED:
-				continue
-			if best < 0 or separation(room, areas[groups[g][0]]) < separation(room, areas[groups[best][0]]):
-				best = g
-		groups[best].append(room["id"])
-	return groups
-
-
-## Gives every fed area to a battery room: to the nearest group with load to spare under
-## the capacity, the largest areas first, and within it to the nearest battery room. False if some
-## area fits no group.
-func _draw_districts(groups: Array, capacity: float) -> bool:
-	districts.clear()
-	var spare: Array[float] = []
-	for group: Array in groups:
-		var used := 0.0
-		for id: int in group:
-			used += PowerSystem.area_load(areas[id])
-		spare.append(capacity - used)
-	var fed := areas.filter(func(a: Dictionary) -> bool: return not UNFED_KINDS.has(a["kind"]))
-	fed.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var load_a := PowerSystem.area_load(a)
-		var load_b := PowerSystem.area_load(b)
-		return load_a > load_b or (load_a == load_b and a["id"] < b["id"]))
-	for area: Dictionary in fed:
-		var order := range(groups.size())
-		order.sort_custom(func(g: int, h: int) -> bool: return _group_distance(area, groups[g]) < _group_distance(area, groups[h]))
-		var chosen := -1
-		for g: int in order:
-			if spare[g] >= PowerSystem.area_load(area):
-				chosen = g
-				break
-		if chosen < 0:
-			return false
-		spare[chosen] -= PowerSystem.area_load(area)
-		var room: int = groups[chosen][0]
-		for id: int in groups[chosen]:
-			if separation(area, areas[id]) < separation(area, areas[room]):
-				room = id
+		if area["kind"] == "battery_room":
+			rooms[[area["sector"], area["level"]]] = area["id"]
+		elif area["kind"] == "plant_room":
+			plants[area["sector"]] = area["id"]
+	var loads := {}
+	for area in areas:
+		# Every area with a breaker draws on its sector's plant room, the battery rooms included.
+		if area["sector"] >= 0 and not area["kind"] in ["plant_room", "goods_lift"]:
+			loads[area["sector"]] = loads.get(area["sector"], 0.0) + PowerSystem.area_load(area)
+		if UNFED_KINDS.has(area["kind"]) or area["sector"] < 0:
+			continue
+		var room: int = rooms.get([area["sector"], clampi(area["level"], 0, level_count - 1)], -1)
+		if room < 0:
+			_failed = true
+			return
 		districts[area["id"]] = room
-	return true
-
-
-func _group_distance(area: Dictionary, group: Array) -> float:
-	var nearest := INF
-	for id: int in group:
-		nearest = minf(nearest, separation(area, areas[id]))
-	return nearest
-
+	for key: Array in rooms:
+		if not plants.has(key[0]):
+			_failed = true
+			return
+		plant_of_room[rooms[key]] = plants[key[0]]
+	for sector: int in loads:
+		if loads[sector] > PLANT_CAPACITY:
+			_failed = true
 
 ## A stair core beside an area of the ground floor, reaching down to the plant level, and the
 ## group's plant room beside the core there; tried from the ground-floor areas nearest the group's
@@ -929,7 +1053,7 @@ func _place_plant(group: Array, first: bool) -> void:
 				for id: int in group:
 					plant_of_room[id] = plant["id"]
 				return
-	push_error("BuildingPlan: no room for a plant room (seed %d)" % seed_value)
+	_failed = true
 
 
 ## A place for a plant room's goods lift (docs/area_design.md section 6.4): beside the plant room,
@@ -981,13 +1105,13 @@ func _add_goods_lift(rect: Rect2i, plant: Dictionary) -> void:
 	lift["levels"] = highest + 1 - PLANT_LEVEL
 
 
-## Until districts are defined: the areas, not of the excluded kinds, nearer to the given area than
-## to any other area of its kind, a storey counting as four cells.
+## Until districts are defined: the areas of the server's own sector, not of the excluded kinds, nearer to
+## the given area than to any other area of its kind there, a storey counting as four cells.
 func _nearest_served(server: Dictionary, excluded: Array) -> Array[Dictionary]:
-	var servers := areas.filter(func(a: Dictionary) -> bool: return a["kind"] == server["kind"])
+	var servers := areas.filter(func(a: Dictionary) -> bool: return a["kind"] == server["kind"] and a["sector"] == server["sector"])
 	var result: Array[Dictionary] = []
 	for area in areas:
-		if excluded.has(area["kind"]):
+		if excluded.has(area["kind"]) or area["sector"] != server["sector"]:
 			continue
 		var nearest: Dictionary = servers[0]
 		for candidate: Dictionary in servers:

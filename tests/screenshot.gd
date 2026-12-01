@@ -7,7 +7,8 @@ extends Node
 ## --noclip opens the development console, enters NOCLIP ON and rises above the ceiling.
 ## --doorway stands before the control room's first unlocked doorway and opens the door
 ## (with --closed, leaves it shut). --stairs stands at the foot of the first core's stair looking
-## up; --stair-sign stands back to read its level sign. --tunnel stands inside the first service
+## up (the first core the floor strip climbs); --landing stands on that flight looking at the half landing;
+## --stair-sign stands back to read its level sign. --tunnel stands inside the first service
 ## tunnel on level 0, looking along it.
 ## --storage stands in the first hall of the storage set, looking down the aisle (with --powered, lit; with --label, close before a desk label). --hand-lamp
 ## switches the hand lamp on. --plant stands on the plant room's walkway, looking along the
@@ -19,7 +20,7 @@ extends Node
 ## storage set, presses E at its first terminal and enters DIR (with --text-file, at the terminal
 ## holding the first text file, and enters TYPE for it). --packs takes the first disk pack in
 ## media handling and looks at the second. --locked-door stands before the first locked door.
-## --application enters HELP at the first application terminal.
+## --application enters HELP at the first application terminal. --notepad raises the notepad and types on it.
 
 const SETTLE_FRAMES := 90
 ## Frames to wait with --command, for slow output to finish.
@@ -49,6 +50,10 @@ func _ready() -> void:
 		main.player.rotation.y = atan2(-inward.x, -inward.z) + deg_to_rad(yaw)
 		main.player.camera.rotation.x = -0.05
 		main.building.update_now()
+	if OS.get_cmdline_user_args().has("--notepad"):
+		# Raise the notepad and type a few lines on it.
+		main.notepad.set_up(true)
+		main.notepad.type("UNIT 3 RELEASE FILE\nKXQ.S04411.ENC ON 1042\nDECRYPT AT DUPL, RELEASE AT BASE\n")
 	if OS.get_cmdline_user_args().has("--noclip"):
 		# Open the development console, enter NOCLIP, and rise above the ceiling looking down.
 		var key := InputEventKey.new()
@@ -74,13 +79,26 @@ func _ready() -> void:
 			if not OS.get_cmdline_user_args().has("--closed"):
 				door.use()
 			break
-	if OS.get_cmdline_user_args().has("--stairs") or OS.get_cmdline_user_args().has("--stair-sign"):
+	if OS.get_cmdline_user_args().has("--stairs") or OS.get_cmdline_user_args().has("--stair-sign") or OS.get_cmdline_user_args().has("--landing"):
 		# At the foot of the first core's stair, looking up the first flight (or back at its sign).
+		# --stairs and --landing take the first core the floor strip climbs, if any; --landing
+		# stands on the first flight looking at the half landing.
 		var core: Dictionary = main.plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "stair_core")[0]
-		var flight: Dictionary = AreaLayout.for_area(main.plan, core, core["level"]).flights[0]
+		var level: int = core["level"]
+		if not OS.get_cmdline_user_args().has("--stair-sign"):
+			for key: String in main.building.strips:
+				if main.building.strips[key].any(func(segment: Array) -> bool: return segment.size() > 2):
+					core = main.plan.areas[int(key.get_slice(":", 0))]
+					level = int(key.get_slice(":", 1))
+					break
+		var flight: Dictionary = AreaLayout.for_area(main.plan, core, level).flights[0]
 		var direction: Vector3 = flight["direction"]
-		var start: Vector3 = main.building.area_origin(core, core["level"]) + flight["start"]
-		if OS.get_cmdline_user_args().has("--stairs"):
+		var start: Vector3 = main.building.area_origin(core, level) + flight["start"]
+		if OS.get_cmdline_user_args().has("--landing"):
+			main.player.global_position = start + direction * 2.9 + Vector3.UP * 1.35
+			main.player.rotation.y = atan2(-direction.x, -direction.z) + deg_to_rad(yaw)
+			main.player.camera.rotation.x = -0.55
+		elif OS.get_cmdline_user_args().has("--stairs"):
 			main.player.global_position = start - direction * 1.5
 			main.player.rotation.y = atan2(-direction.x, -direction.z)
 			main.player.camera.rotation.x = 0.25

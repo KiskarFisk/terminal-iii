@@ -27,6 +27,9 @@ var strips := {}
 var built := {}
 ## Doorway index -> SlidingDoor, for doorways with an area built on either side.
 var doors := {}
+## Doorway index -> the door within an area interlocked with that doorway's door (the media
+## handling anteroom), while that area is built.
+var inner_doors := {}
 ## The lifts of every core, and the goods lifts.
 var lifts: Array[Lift] = []
 
@@ -66,8 +69,11 @@ func _ready() -> void:
 			lift.rotation.y = atan2(placement["front"].x, placement["front"].y)
 			lift.player = player
 			lift.set_meta("core", core["id"])
+			# A lift has power while the level it stands at has (a goods lift, while its plant room has).
+			var core_id: int = core["id"]
+			lift.supply = func(level: int) -> bool: return power.live(power.circuit(core_id, level))
 			add_child(lift)
-			lift.set_powered(power.live(core["id"]))
+			lift.check_supply()
 			lifts.append(lift)
 
 
@@ -179,9 +185,22 @@ func _build(area: Dictionary, level: int, layout: AreaLayout = null, surfaces: A
 	var node := AreaBuilder.build(layout, surfaces)
 	node.name = "%s_LEVEL_%d" % [area["designation"].replace(" ", "_"), level]
 	node.position = area_origin(area, level)
+	if node.gate_door != null:
+		node.gate_door.player = player
+		node.gate_door.locked = area.get("locked", false)
+		node.gate_door.serial = archive.gate_serials.get(area["id"], 0)
+	for i in node.inner_doors.size():
+		var door := node.inner_doors[i]
+		door.player = player
+		var index: int = layout.inner_doors[i]["interlock"]
+		if index >= 0:
+			inner_doors[index] = door
+			door.interlock = func() -> Variant: return doors.get(index)
 	add_child(node)
 	var id: int = area["id"]
-	node.breaker_operated.connect(func() -> void: _operate_breaker(id, node))
+	# The circuit of this level: the area's own, or for a core, the level's.
+	var circuit := power.circuit(id, level)
+	node.breaker_operated.connect(func() -> void: _operate_breaker(circuit, node))
 	var applications: Array = archive.application_terminals.get(id, []).duplicate()
 	for terminal in node.terminals:
 		if Archive.TERMINAL_PREFIX.has(area["kind"]):
@@ -193,8 +212,8 @@ func _build(area: Dictionary, level: int, layout: AreaLayout = null, surfaces: A
 	if node.storage_pool != null:
 		node.storage_pool.player = player
 		node.storage_pool.archive = archive
-	if power.has_breaker(id):
-		node.label_feeder(power.feeder_name(id))
+	if power.has_breaker(circuit):
+		node.label_feeder(power.feeder_name(circuit))
 	for pack: String in archive.packs:
 		var home: Dictionary = archive.packs[pack]
 		if home["area"] == id and home["location"] == "HOME":
@@ -206,7 +225,7 @@ func _build(area: Dictionary, level: int, layout: AreaLayout = null, surfaces: A
 		node.label_unit(number, archive.unit_serials[number])
 	_paint_strips(node, strips.get(_key(area, level), []))
 	built[_key(area, level)] = node
-	_show_power(id, node)
+	_show_power(circuit, node)
 
 
 func _free(key: String) -> void:
@@ -221,12 +240,12 @@ func _operate_breaker(id: int, node: Area) -> void:
 		node.refuse()
 
 
-## Shows the power system's state in every area built: every level of a core follows its breaker.
+## Shows the power system's state in every area built, each level of a core by its own circuit.
 func _refresh_power() -> void:
 	for key: String in built:
-		_show_power(int(key.get_slice(":", 0)), built[key])
+		_show_power(power.circuit(int(key.get_slice(":", 0)), int(key.get_slice(":", 1))), built[key])
 	for lift in lifts:
-		lift.set_powered(power.live(lift.get_meta("core")))
+		lift.check_supply()
 
 
 func _show_power(id: int, node: Area) -> void:
@@ -258,6 +277,9 @@ func _make_door(doorway: Dictionary) -> SlidingDoor:
 	door.serial = archive.door_serials.get(plan.doorways.find(doorway), 0)
 	door.room_names = [plan.areas[doorway["b"]]["designation"], plan.areas[doorway["a"]]["designation"]]
 	door.player = player
+	var index := plan.doorways.find(doorway)
+	if [plan.areas[doorway["a"]]["kind"], plan.areas[doorway["b"]]["kind"]].has("media_handling"):
+		door.interlock = func() -> Variant: return inner_doors.get(index)
 	# On the shared boundary between the two areas' wall cells, turned to face through the doorway.
 	var boundary := Vector2(cell) + Vector2(0.5, 0.5) + Vector2(side) * 0.5
 	door.position = Vector3(boundary.x, 0.0, boundary.y) * cell_size + Vector3.UP * doorway["level"] * BuildingPlan.STOREY_HEIGHT
@@ -269,6 +291,12 @@ func _make_door(doorway: Dictionary) -> SlidingDoor:
 ## A door's lock was released at the base terminal: it is unlocked in the plan, and on the door if
 ## the door stands at present.
 func _on_lock_released(lock: Dictionary) -> void:
+	if lock["kind"] == "gate":
+		var gate: Dictionary = plan.areas[lock["area"]]
+		gate["locked"] = false
+		if built.has(_key(gate, gate["level"])):
+			built[_key(gate, gate["level"])].gate_door.unlock()
+		return
 	if lock["kind"] != "door":
 		return
 	plan.doorways[lock["doorway"]]["locked"] = false
@@ -306,8 +334,12 @@ func _paint_strips(node: Area, segments: Array) -> void:
 	for i in segments.size():
 		var a: Vector3 = segments[i][0]
 		var b: Vector3 = segments[i][1]
-		var length := maxf(a.distance_to(b), 0.01) + 0.1
-		var facing := Basis.looking_at(b - a, Vector3.UP) if a.distance_to(b) > 0.001 else Basis()
+		# Floor segments run 5 cm past each end to fill the corners; stair segments (with an up)
+		# are exact.
+		var exact: bool = segments[i].size() > 2
+		var up: Vector3 = segments[i][2] if exact else Vector3.UP
+		var length := maxf(a.distance_to(b), 0.01) + (0.0 if exact else 0.1)
+		var facing := Basis.looking_at(b - a, up) if a.distance_to(b) > 0.001 else Basis()
 		multimesh.set_instance_transform(i, Transform3D(facing * Basis.from_scale(Vector3(0.1, 0.006, length)), (a + b) * 0.5))
 	var instance := MultiMeshInstance3D.new()
 	instance.multimesh = multimesh

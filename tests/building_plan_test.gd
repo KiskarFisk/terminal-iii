@@ -51,7 +51,7 @@ func _verify_plan(seed_value: int) -> void:
 			for j in range(i + 1, present.size()):
 				_verify(not plan.overlaps(present[i], present[j]), label + ": %s and %s overlap below ground" % [present[i]["designation"], present[j]["designation"]])
 	var plants := plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "plant_room")
-	_verify(plants.size() >= 2, label + ": at least two plant rooms")
+	_verify(plants.size() == BuildingPlan.SECTOR_COUNT, label + ": a plant room for each sector")
 	for plant: Dictionary in plants:
 		_verify(plant["level"] == BuildingPlan.PLANT_LEVEL and plant["levels"] == 2, label + ": %s on the plant level" % plant["designation"])
 		var cores := plan.neighbours(plant["id"]).filter(func(id: int) -> bool: return plan.areas[id]["kind"] == "stair_core")
@@ -59,7 +59,11 @@ func _verify_plan(seed_value: int) -> void:
 		var goods := plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "goods_lift" and a["plant"] == plant["id"])
 		_verify(goods.size() == 1 and plan.neighbours(goods[0]["id"]).has(plant["id"]) and plan.exits_for(goods[0], 0).size() == 1, label + ": %s has a goods lift from the plant level to the ground floor" % plant["designation"])
 		var served := plan.plant_of_room.keys().filter(func(r: int) -> bool: return plan.plant_of_room[r] == plant["id"])
-		_verify(served.size() >= 1 and served.size() <= BuildingPlan.PLANT_ROOMS_SERVED, label + ": %s serves one to three battery rooms" % plant["designation"])
+		var floors := {}
+		for room: int in served:
+			if plan.areas[room]["sector"] == plant["sector"]:
+				floors[plan.areas[room]["level"]] = true
+		_verify(floors.size() == plan.level_count and served.size() == plan.level_count, label + ": %s serves a battery room on each floor of its sector" % plant["designation"])
 	for room in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room"):
 		_verify(plan.plant_of_room.has(room["id"]), label + ": %s served by a plant room" % room["designation"])
 	for area in plan.areas.filter(func(a: Dictionary) -> bool: return not BuildingPlan.UNFED_KINDS.has(a["kind"])):
@@ -69,7 +73,8 @@ func _verify_plan(seed_value: int) -> void:
 		for j in range(i + 1, cores.size()):
 			var shared: bool = cores[i]["level"] <= cores[j]["level"] + cores[j]["levels"] - 1 and cores[j]["level"] <= cores[i]["level"] + cores[i]["levels"] - 1
 			_verify(not (shared and cores[i]["footprint"].grow(1).intersects(cores[j]["footprint"])), label + ": %s and %s next to each other" % [cores[i]["designation"], cores[j]["designation"]])
-	_verify(plan.areas.size() >= 50 and plan.areas.size() <= 60, label + ": 50 to 60 areas (%d)" % plan.areas.size())
+	_verify(plan.areas.size() >= 58 and plan.areas.size() <= 72, label + ": 58 to 72 areas (%d)" % plan.areas.size())
+	_verify_sectors(plan, label)
 
 	_verify(plan.reachable_area_count(0) == plan.open_area_count(), label + ": every area but the locked ones reachable from the control room without access files")
 	for vault in plan.areas.filter(func(a: Dictionary) -> bool: return BuildingPlan.LOCKED_KINDS.has(a["kind"])):
@@ -110,6 +115,61 @@ func _verify_plan(seed_value: int) -> void:
 			if doorway["a"] == core["id"] or doorway["b"] == core["id"]:
 				joined_levels[doorway["level"]] = true
 		_verify(joined_levels.size() >= 2, label + ": %s has lobbies on at least two levels" % core["designation"])
+
+
+## The sectors (design specification section 3.2.3): each in its own column, joined to the others
+## only through gates, one between neighbours and at most two to a sector; each with its own climate
+## plant and fire suppression; its floors fed from its own battery rooms, within its plant room's
+## supply; the control room and index room in the first; media vaults in some sectors, not all.
+func _verify_sectors(plan: BuildingPlan, label: String) -> void:
+	var count := BuildingPlan.SECTOR_COUNT
+	var gates := plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "sector_gate")
+	_verify(gates.size() == count - 1, label + ": a gate between each pair of sectors joined")
+	var gates_of := {}
+	for gate: Dictionary in gates:
+		var joined := plan.neighbours(gate["id"]).map(func(id: int) -> int: return plan.areas[id]["sector"])
+		joined.sort()
+		var expected: Array = gate["sectors"].duplicate()
+		expected.sort()
+		_verify(joined == expected and joined[0] != joined[1], label + ": %s joins its two sectors" % gate["designation"])
+		for sector: int in gate["sectors"]:
+			gates_of[sector] = gates_of.get(sector, 0) + 1
+	for sector: int in gates_of:
+		_verify(gates_of[sector] <= 2, label + ": %s has at most two gates" % BuildingPlan.sector_name(sector))
+	for doorway in plan.doorways:
+		var a: Dictionary = plan.areas[doorway["a"]]
+		var b: Dictionary = plan.areas[doorway["b"]]
+		_verify(a["sector"] == b["sector"] or a["kind"] == "sector_gate" or b["kind"] == "sector_gate",
+			label + ": %s to %s stays within a sector" % [a["designation"], b["designation"]])
+	var load := {}
+	for area in plan.areas:
+		_verify(area["kind"] == "sector_gate" or (area["sector"] >= 0 and area["sector"] < count), label + ": %s in a sector" % area["designation"])
+		if plan.districts.has(area["id"]):
+			var room: Dictionary = plan.areas[plan.districts[area["id"]]]
+			_verify(room["sector"] == area["sector"] and room["level"] == clampi(area["level"], 0, plan.level_count - 1),
+				label + ": %s fed on its own floor of its sector" % area["designation"])
+		if plan.districts.has(area["id"]) or area["kind"] == "battery_room":
+			load[area["sector"]] = load.get(area["sector"], 0.0) + PowerSystem.area_load(area)
+	for sector: int in load:
+		_verify(load[sector] <= BuildingPlan.PLANT_CAPACITY, label + ": %s within its plant room's supply" % BuildingPlan.sector_name(sector))
+	var vaults := {}
+	for sector in count:
+		var held := plan.areas.filter(func(a: Dictionary) -> bool: return a["sector"] == sector)
+		for kind in ["climate_plant", "fire_suppression"]:
+			_verify(held.any(func(a: Dictionary) -> bool: return a["kind"] == kind), label + ": %s has its own %s" % [BuildingPlan.sector_name(sector), kind])
+		if held.any(func(a: Dictionary) -> bool: return a["kind"] == "media_vault"):
+			vaults[sector] = true
+	_verify(vaults.size() >= 1 and vaults.size() <= maxi(1, count - 1), label + ": media vaults in some sectors, not every one")
+	for kind: String in BuildingPlan.UNIQUE_KINDS:
+		var found := plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == kind)
+		_verify(found.size() == 1 and found[0]["sector"] == 0, label + ": one %s, in the first sector" % kind)
+	# Each sector in its own column: no two sectors' areas overlap in plan, on any levels.
+	var placed := plan.areas.filter(func(a: Dictionary) -> bool: return a["sector"] >= 0 and not plan.is_tunnel(a))
+	for i in placed.size():
+		for j in range(i + 1, placed.size()):
+			if placed[i]["sector"] != placed[j]["sector"]:
+				_verify(not placed[i]["footprint"].intersects(placed[j]["footprint"]),
+					label + ": %s and %s of different sectors overlap in plan" % [placed[i]["designation"], placed[j]["designation"]])
 
 
 func _verify(condition: bool, description: String) -> void:

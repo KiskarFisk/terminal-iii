@@ -18,11 +18,12 @@ func _ready() -> void:
 	await get_tree().process_frame
 	var lift: Lift = main.building.lifts[0]
 	var power: PowerSystem = main.building.power
-	# Power the core and its chain, whatever the supply.
-	var id: int = lift.get_meta("core")
-	while id >= 0:
-		power.closed[id] = true
-		id = power.feeder[id]
+	# Power the core's levels and their chains, whatever the supply.
+	for level: int in lift.stops:
+		var id: int = power.circuit(lift.get_meta("core"), level)
+		while id >= 0:
+			power.closed[id] = true
+			id = power.feeder[id]
 	power.changed.emit()
 	var height := BuildingPlan.STOREY_HEIGHT
 	var bottom: int = lift.stops.front()

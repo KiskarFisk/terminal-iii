@@ -163,6 +163,8 @@ All four are used; the seed chooses one per area. Each is a carving method.
 | Comb | One main corridor with dead-end branch corridors, each lined with offices |
 | Open-plan floor | A large room divided by partitions about 1.2 m high: the player sees over them but cannot pass through. The one layout with long views at head height |
 
+As built: three of the four, chosen by the seed in equal shares. Double-loaded: a corridor two cells wide down the long axis, offices three cells square on both sides. Comb: a main corridor two cells wide along one long wall, and dead-end branches two cells wide across the area, each lined on both sides with offices three cells square. Open-plan: one room of desk bays three cells square, in pods of two rows back to back, between aisles two cells wide along the area, along the long walls and across both ends; partitions 1.2 m high, a desk in every bay. The two application terminals stand in an office or bay against its back wall. The ring around a core waits on the plan placing a stair core inside an office area.
+
 ### 3.3 Character
 
 | Subject | Treatment |
@@ -569,7 +571,7 @@ There is at least one media handling room in every building.
 | Light | Bright, even and white |
 | Sound | The steady flow of filtered air |
 
-As built: the anteroom is the first room (a bench, a shoe-cover dispenser), not yet a passage between two doors, since the plan places doorways anywhere on an area's walls. The clean room has benches of duplicating units along one long wall, racks of spare portable drives and shelves of blank tapes along the other, and the duplication station at the far end.
+As built: the room has one doorway only (the plan attaches nothing else to it, as to a locked area), and the anteroom (a bench, a shoe-cover dispenser) lies against the wall that doorway is in. The anteroom opens into the clean room through a sliding door, interlocked with the doorway's door: neither opens while the other is open, and a lamp above each, on both faces, shows red while it is held shut and green when it can be opened. The clean room has benches of duplicating units along one long wall, racks of spare portable drives and shelves of blank tapes along the other, and the duplication station at the far end.
 
 ## 16. Maintenance workshops and spares stores
 
@@ -621,7 +623,37 @@ Staff facilities fill additional slots (§1.3).
 
 As built: three rooms. The canteen has tables with their chairs pushed in and a serving counter under a closed shutter; the locker room, rows of closed lockers with benches beside them; the washroom, basins and mirrors along one wall and closed cubicles along the other. Warm light, about one tube in five dead; no sound.
 
-## 18. Open questions
+## 18. Sector gates
+
+Decided and built 2026-12-01 (design specification §3.2.3).
+
+### 18.1 Purpose
+
+The only way between two sectors: a heavy checkpoint where one sector ends and the next begins. Two sectors that are neighbours are joined by exactly one gate, on a floor the seed chooses.
+
+### 18.2 Decided
+
+| Subject | Decision |
+|---|---|
+| Power | Self-powered: a gate works whatever the state of either sector's supply |
+| Locks | Some gates start locked, opened only with an access file. The file is always on a terminal the player can reach without passing that gate. With two sectors, their one gate starts locked and its file is in the first sector |
+| Lines | The physical lines between the sectors run through the gate, in cable trays along its passage |
+| Kind | A gate is an area of its own kind, belonging to neither sector |
+| Layout | A long room, not overly long, entered at each end through an ordinary sliding door from its sector. Across the middle stands the gate door itself: one large, heavy door dividing the room into a half on each sector's side |
+| Operation | A control panel on each side of the large door opens and closes it. The door moves slowly |
+| Locked gate | The large door carries the locked doors' serial plate and red lamp (design specification §2.4); its access file is found the same way |
+
+As built: the room is 21 m by 12.5 m with its walls (about 19 m by 10 m inside), 4.2 m high. The large door is two steel leaves with a yellow hazard band, parting from the middle of an opening 5 m wide and 4 m high into the wall either side; it takes 12 s to open or close, with a motor's drone and a clunk as it stops, and while closing it opens again rather than close on the player. The panel beside the opening on each face has a button and a lamp: red while locked, amber while moving, green while it can be worked. A locked gate carries its serial on a plate above each panel, and RELEASE at the base terminal answers GATE UNLOCKED. Above the door on each face is the name of the sector beyond. The room was made wider than first proposed (7.5 m) so the leaves have wall to part into: a storey is too low for a door that rises.
+
+### 18.3 Open
+
+| Subject | Question |
+|---|---|
+| Signage | The sign naming the sectors on either side, and the designation of the gate |
+| Dimensions | The sizes and door time as built, to be confirmed in play |
+| Later | Lockdowns (design specification §2.4) sealing a sector at its gates |
+
+## 19. Open questions
 
 | # | Question |
 |---|---|

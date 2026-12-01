@@ -15,7 +15,8 @@ const KB := 1024
 const MB := 1024 * 1024
 const STORAGE_CAPACITY := 500 * MB
 const OTHER_CAPACITY := 100 * MB
-const STORAGE_FILL := Vector2(0.90, 0.99)
+## Up to 98.5 %, so the lock and text files planted on top still leave a terminal within 99 %.
+const STORAGE_FILL := Vector2(0.90, 0.985)
 const OTHER_FILL := Vector2(0.0, 0.3)
 ## Effective rates, bytes per second: the network is the bottleneck of every network transfer.
 const NETWORK_RATE := 5 * KB
@@ -43,7 +44,8 @@ const ORDER_INTERVAL := 2400.0
 const ORDER_SIZE := Vector2i(200 * KB, 4 * MB)
 
 signal transfer_ended(transfer: Dictionary)
-## A lock was released at the base terminal: {"kind": "door", "doorway": index} or {"kind": "unit", "number"}.
+## A lock was released at the base terminal: {"kind": "door", "doorway": index}, {"kind": "gate", "area": id}
+## or {"kind": "unit", "number"}.
 signal lock_released(lock: Dictionary)
 
 var plan: BuildingPlan
@@ -78,13 +80,17 @@ const TEXT_FILES := {
 		"KF: Hehehe",
 	],
 }
-## Locks (design specification section 2.2): serial -> {"kind": "door", "doorway": index} or
-## {"kind": "unit", "number": n}, with "released" once run at the base terminal. Every locked door
-## and every generating unit has a serial on a plate; each locked door and stopped unit has a file,
-## encrypted, on some storage terminal, its name partly scrambled but carrying the serial.
+## Locks (design specification section 2.2): serial -> {"kind": "door", "doorway": index},
+## {"kind": "gate", "area": id} or {"kind": "unit", "number": n}, with "released" once run at the
+## base terminal. Every locked door and gate and every generating unit has a serial on a plate; each
+## locked door and gate and stopped unit has a file, encrypted, on some storage terminal, its name
+## partly scrambled but carrying the serial. The file is in the lock's own sector or one before it
+## (a gate counting as the sector before it), so it can always be reached without passing the lock.
 var locks := {}
 var door_serials := {}
 var unit_serials := {}
+## Sector gate id -> its lock's serial, for the gates locked.
+var gate_serials := {}
 ## Identifier -> [[name, size], ...]: lock files added to a terminal's generated files.
 var _planted := {}
 ## Disk packs: identifier -> {"area": home area id, "position": Vector3 in that area, "location":
@@ -148,6 +154,10 @@ func _add_locks() -> void:
 			var serial: int = serial_for.call()
 			door_serials[index] = serial
 			locks[serial] = {"kind": "door", "doorway": index, "released": false}
+	for gate in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "sector_gate" and a["locked"]):
+		var serial: int = serial_for.call()
+		gate_serials[gate["id"]] = serial
+		locks[serial] = {"kind": "gate", "area": gate["id"], "released": false}
 	for unit in power.units:
 		var serial: int = serial_for.call()
 		unit_serials[unit["number"]] = serial
@@ -159,8 +169,23 @@ func _add_locks() -> void:
 		for i in 7:
 			var code := rng.randi_range(0, 35)
 			scrambled += char(48 + code) if code < 10 else char(55 + code)
-		var where: String = storage[rng.randi_range(0, storage.size() - 1)]
+		var latest := _lock_sector(locks[serial])
+		var allowed := storage.filter(func(id: String) -> bool: return plan.areas[terminals[id]["area"]]["sector"] <= latest)
+		var where: String = allowed[rng.randi_range(0, allowed.size() - 1)]
 		_planted.get_or_add(where, []).append(["%s.S%05d.ENC" % [scrambled, serial], rng.randi_range(KEY_SIZE.x, KEY_SIZE.y)])
+
+
+## The sector a lock belongs to: a door's, a gate's first (the one before it), a unit's plant room's.
+func _lock_sector(lock: Dictionary) -> int:
+	match lock["kind"]:
+		"door":
+			return plan.areas[plan.doorways[lock["doorway"]]["a"]]["sector"]
+		"gate":
+			return plan.areas[lock["area"]]["sectors"].min()
+	for target in power.units:
+		if target["number"] == lock["number"]:
+			return plan.areas[target["plant"]]["sector"]
+	return 0
 
 
 func _add_text_files() -> void:
@@ -360,7 +385,7 @@ func release(file: String, here: String) -> String:
 	if lock["kind"] == "unit":
 		power.release(lock["number"])
 	lock_released.emit(lock)
-	return "SERIAL %05d RELEASED: %s." % [serial, "UNIT %d RELEASED FOR SERVICE" % lock["number"] if lock["kind"] == "unit" else "DOOR UNLOCKED"]
+	return "SERIAL %05d RELEASED: %s." % [serial, {"unit": "UNIT %d RELEASED FOR SERVICE" % lock.get("number", 0), "gate": "GATE UNLOCKED"}.get(lock["kind"], "DOOR UNLOCKED")]
 
 
 ## Mounts the first disk pack carried at this terminal (one pack per terminal).

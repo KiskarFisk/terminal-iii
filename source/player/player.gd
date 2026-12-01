@@ -2,7 +2,7 @@ class_name Player
 extends CharacterBody3D
 ## First-person controller: walk (W A S D), run (Shift), crouch (Ctrl or C),
 ## mouse look. Escape releases the pointer; a click captures it again.
-## F switches the hand lamp on and off.
+## F switches the hand lamp on and off. Tab raises and lowers the notepad (Notepad).
 ## E at a breaker box switches the area's power. E at a powered terminal locks the
 ## view to its screen and sends the keyboard to its console; Escape returns to walking.
 
@@ -37,7 +37,7 @@ var camera := Camera3D.new()
 var hand_lamp := SpotLight3D.new()
 ## The terminal in use, or null while walking.
 var terminal: Terminal = null
-## Set while the development console is open: the player ignores the keyboard and mouse.
+## Set while the development console or the notepad is open: the player ignores the keyboard and mouse.
 var input_blocked := false
 var noclip := false:
 	set(value):
