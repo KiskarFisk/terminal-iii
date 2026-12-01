@@ -251,7 +251,7 @@ The type of each connection between areas is chosen by the seed:
 
 Areas on different levels can only be joined by a stairwell or a lift. A stairwell or lift may span many levels. The proportions of each type are open (§7).
 
-Stairs and lifts are grouped into **cores**: each core is its own area, spanning the levels it serves, with its own breaker box and a lobby on each level. Without power a lift stops and its doors stay shut (shaft doors cannot be opened by hand); stairs need no power. A lift need not stop at every level it passes. Details are in `docs/area_design.md` §6.
+Stairs and lifts are grouped into **cores**: each core is its own area, spanning the levels it serves, with its own breaker box and a lobby on each level. Without power a lift stops and its doors stay shut (shaft doors cannot be opened by hand); stairs need no power. A lift need not stop at every level it passes. Beside each plant room a goods lift with hand-worked gates rises from the plant level, running straight from that plant room's supply while a unit there is on line. No two cores stand next to each other. Details are in `docs/area_design.md` §6.
 
 ### 3.3 Generation
 

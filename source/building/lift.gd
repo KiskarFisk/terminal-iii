@@ -80,12 +80,16 @@ func set_powered(on: bool) -> void:
 	_show_lamps()
 
 
-## The stop the car stands level with, or -1 between stops.
+## Returned by _at_level() between stops: not a level, the plant level being below ground.
+const BETWEEN := -999
+
+
+## The stop the car stands level with, or BETWEEN.
 func _at_level() -> int:
 	for level in stops:
 		if absf(car_y - level * BuildingPlan.STOREY_HEIGHT) < 0.001:
 			return level
-	return -1
+	return BETWEEN
 
 
 func _physics_process(delta: float) -> void:

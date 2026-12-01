@@ -121,7 +121,12 @@ func _verify_lifts(plan: BuildingPlan, label: String) -> int:
 		for lift: Dictionary in placements["lifts"]:
 			count += 1
 			var stops: Array = lift["stops"]
-			_verify(stops.size() >= 2 and stops.front() == core["level"] and stops.back() == core["level"] + core["levels"] - 1, label + ": lift stops at the ends of its core")
+			_verify(stops.size() >= 2, label + ": lift has two stops or more")
+			for level in range(core["level"], core["level"] + core["levels"]):
+				var lobby := not plan.exits_for(core, level).is_empty()
+				_verify(lobby or not stops.has(level), label + ": lift stops only where its core has a doorway (level %d)" % level)
+				if lobby and (level == core["level"] or level == core["level"] + core["levels"] - 1):
+					_verify(stops.has(level), label + ": lift stops at the ends of its core")
 			for cell in AreaLayout._rect_cells(lift["cells"]):
 				_verify(not taken.has(cell), label + ": lift shaft clear of the stair and other shafts")
 				taken[cell] = true

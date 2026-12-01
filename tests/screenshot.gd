@@ -186,6 +186,23 @@ func _ready() -> void:
 		main.player.camera.rotation.x = 0.05
 		main.building.update_now()
 		lift.request(lift.stops[0])
+	if OS.get_cmdline_user_args().has("--goods-lift") or OS.get_cmdline_user_args().has("--goods-car"):
+		# Before the first goods lift at the ground floor, its car there (with --open, the gates open;
+		# with --goods-car, standing in the car looking out). --level=N picks the landing.
+		var goods: GoodsLift = main.building.lifts.filter(func(l: Lift) -> bool: return l is GoodsLift)[0]
+		var level := 0
+		for argument in OS.get_cmdline_user_args():
+			if argument.begins_with("--level="):
+				level = int(argument.get_slice("=", 1))
+		goods.car_y = level * BuildingPlan.STOREY_HEIGHT
+		goods._apply()
+		if OS.get_cmdline_user_args().has("--open"):
+			goods.operate_gate(level)
+		var in_car := OS.get_cmdline_user_args().has("--goods-car")
+		main.player.global_position = goods.to_global(Vector3(0.6, goods.car_y, -1.6 if in_car else 4.4))
+		main.player.rotation.y = goods.rotation.y + (PI + 0.2 if in_car else 0.15)
+		main.player.camera.rotation.x = 0.05
+		main.building.update_now()
 	if OS.get_cmdline_user_args().has("--storage-terminal"):
 		# Power the storage set, stand at its first terminal, press E there and list its files.
 		var storage: Dictionary = main.plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "storage_set")[0]

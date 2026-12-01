@@ -24,6 +24,8 @@ const KINDS := {
 	"control_room": {"size_min": Vector2i(20, 18), "size_max": Vector2i(24, 22), "levels": 1},
 	"plant_room": {"size_min": Vector2i(36, 24), "size_max": Vector2i(44, 30), "levels": 2},
 	"stair_core": {"size_min": Vector2i(10, 10), "size_max": Vector2i(10, 10), "levels": 0},
+	## A goods lift's shaft and the lobby round it, beside each plant room (docs/area_design.md section 6.4).
+	"goods_lift": {"size_min": Vector2i(10, 10), "size_max": Vector2i(10, 10), "levels": 0},
 	"office_corridors": {"size_min": Vector2i(24, 16), "size_max": Vector2i(36, 24), "levels": 1},
 	"staff_facilities": {"size_min": Vector2i(16, 14), "size_max": Vector2i(22, 18), "levels": 1},
 	"maintenance_workshop": {"size_min": Vector2i(18, 16), "size_max": Vector2i(26, 22), "levels": 1},
@@ -117,7 +119,7 @@ func areas_on(level: int) -> Array[Dictionary]:
 ## level it spans; any other area taller than one storey has its floor, and so its
 ## doorways, on its lowest level only.
 func accepts_doorway(area: Dictionary, level: int) -> bool:
-	if area["kind"] == "stair_core":
+	if CORE_KINDS.has(area["kind"]):
 		return occupies(area, level)
 	return level == area["level"]
 
@@ -260,6 +262,24 @@ func _free(footprint: Rect2i, first_level: int, levels: int) -> bool:
 	return true
 
 
+## Kinds rising through levels with a lobby on each: stair cores and goods lifts.
+const CORE_KINDS := ["stair_core", "goods_lift"]
+
+
+## True when the footprint touches, even at a corner, a core or goods lift on any of the given
+## levels: they never stand next to each other.
+func _beside_core(footprint: Rect2i, first_level: int, levels: int) -> bool:
+	for area in areas:
+		if not CORE_KINDS.has(area["kind"]):
+			continue
+		var top: int = area["level"] + area["levels"] - 1
+		if top < first_level or area["level"] > first_level + levels - 1:
+			continue
+		if area["footprint"].grow(1).intersects(footprint):
+			return true
+	return false
+
+
 ## Tries each level in turn until the area attaches; a core spanning levels tries the
 ## levels it spans as the level it attaches on.
 func _attach_somewhere(kind: String, levels: Array, spans: int, report := true) -> bool:
@@ -296,6 +316,8 @@ func _attach(kind: String, level: int, spans: int, first_level := -1, levels_to_
 		var side: Vector2i = AreaLayout.DIRECTIONS[_rng.randi_range(0, 3)]
 		var footprint := _beside(host["footprint"], size, side)
 		if not _free(footprint, first_level, spans):
+			continue
+		if kind == "stair_core" and _beside_core(footprint, first_level, spans):
 			continue
 		if _doorway_choices(host, {"kind": kind, "footprint": footprint}).is_empty():
 			continue
@@ -738,7 +760,7 @@ func protected_zones(plant: Dictionary) -> Array[Dictionary]:
 
 
 ## Kinds no battery and switchgear room feeds: the plant rooms are on the station supply.
-const UNFED_KINDS := ["plant_room", "battery_room"]
+const UNFED_KINDS := ["plant_room", "battery_room", "goods_lift"]
 
 
 ## The areas a battery and switchgear room feeds: its district (docs/area_design.md section 14).
@@ -872,7 +894,7 @@ func _place_plant(group: Array, first: bool) -> void:
 	for id: int in group:
 		target += Vector2(areas[id]["footprint"].get_center())
 	target /= group.size()
-	var hosts := _doorway_hosts(0).filter(func(a: Dictionary) -> bool: return a["kind"] != "stair_core" and not is_tunnel(a))
+	var hosts := _doorway_hosts(0).filter(func(a: Dictionary) -> bool: return not CORE_KINDS.has(a["kind"]) and not is_tunnel(a))
 	# Nearest the group's battery rooms first; for the first group, the control room and its
 	# neighbours first, nearest the control room, and only then the rest.
 	if first:
@@ -887,7 +909,7 @@ func _place_plant(group: Array, first: bool) -> void:
 	for host: Dictionary in hosts:
 		for attempt in ATTACH_ATTEMPTS:
 			var core_rect := _beside(host["footprint"], core_size, AreaLayout.DIRECTIONS[_rng.randi_range(0, 3)])
-			if not _free(core_rect, PLANT_LEVEL, spans) or _doorway_choices(host, {"kind": "stair_core", "footprint": core_rect}).is_empty():
+			if not _free(core_rect, PLANT_LEVEL, spans) or _beside_core(core_rect, PLANT_LEVEL, spans) or _doorway_choices(host, {"kind": "stair_core", "footprint": core_rect}).is_empty():
 				continue
 			for side: Vector2i in AreaLayout.DIRECTIONS:
 				var plant_rect := _beside(core_rect, _random_size("plant_room"), side)
@@ -896,14 +918,67 @@ func _place_plant(group: Array, first: bool) -> void:
 				var core_record := {"kind": "stair_core", "footprint": core_rect}
 				if _doorway_choices(core_record, {"kind": "plant_room", "footprint": plant_rect}).is_empty():
 					continue
+				var goods_rect := _goods_lift_rect(plant_rect, core_rect)
+				if goods_rect.size == Vector2i.ZERO:
+					continue
 				var core := _add_area("stair_core", PLANT_LEVEL, spans, core_rect)
 				_add_doorway(host, core, 0)
 				var plant := _add_area("plant_room", PLANT_LEVEL, KINDS["plant_room"]["levels"], plant_rect)
 				_add_doorway(core, plant, PLANT_LEVEL)
+				_add_goods_lift(goods_rect, plant)
 				for id: int in group:
 					plant_of_room[id] = plant["id"]
 				return
 	push_error("BuildingPlan: no room for a plant room (seed %d)" % seed_value)
+
+
+## A place for a plant room's goods lift (docs/area_design.md section 6.4): beside the plant room,
+## clear of every core (its own among them), free from the plant level to the ground floor, and
+## there beside an area it can open into. Chosen at random among them; an empty rectangle if none.
+func _goods_lift_rect(plant_rect: Rect2i, core_rect: Rect2i) -> Rect2i:
+	var size: Vector2i = KINDS["goods_lift"]["size_min"]
+	var plant := {"kind": "plant_room", "footprint": plant_rect}
+	var ground := _doorway_hosts(0).filter(func(a: Dictionary) -> bool: return not is_tunnel(a))
+	var spans := 1 - PLANT_LEVEL
+	var choices: Array[Rect2i] = []
+	for side: Vector2i in AreaLayout.DIRECTIONS:
+		var across := side.x != 0
+		var fixed: int
+		if across:
+			fixed = plant_rect.end.x if side.x > 0 else plant_rect.position.x - size.x
+		else:
+			fixed = plant_rect.end.y if side.y > 0 else plant_rect.position.y - size.y
+		var start: int = (plant_rect.position.y if across else plant_rect.position.x) - size.x + MINIMUM_SHARED_WALL
+		var end: int = (plant_rect.end.y if across else plant_rect.end.x) - MINIMUM_SHARED_WALL
+		for along in range(start, end + 1):
+			var rect := Rect2i(Vector2i(fixed, along) if across else Vector2i(along, fixed), size)
+			if not _free(rect, PLANT_LEVEL, spans) or _beside_core(rect, PLANT_LEVEL, spans) or core_rect.grow(1).intersects(rect):
+				continue
+			var record := {"kind": "goods_lift", "footprint": rect}
+			if _doorway_choices(record, plant).is_empty():
+				continue
+			if ground.any(func(a: Dictionary) -> bool: return not _doorway_choices(record, a).is_empty()):
+				choices.append(rect)
+	return choices[_rng.randi_range(0, choices.size() - 1)] if not choices.is_empty() else Rect2i()
+
+
+## Adds the goods lift: from the plant level, opening into the plant room, up through every level
+## it is free on, with a landing on each where it meets an area, and no higher than its top landing.
+func _add_goods_lift(rect: Rect2i, plant: Dictionary) -> void:
+	var top := 0
+	while top + 1 < level_count and _free(rect, top + 1, 1):
+		top += 1
+	var lift := _add_area("goods_lift", PLANT_LEVEL, top + 1 - PLANT_LEVEL, rect)
+	lift["plant"] = plant["id"]
+	_add_doorway(lift, plant, PLANT_LEVEL)
+	var highest := 0
+	for level in range(0, top + 1):
+		for other in _doorway_hosts(level):
+			if other["id"] != lift["id"] and not is_tunnel(other) and not _doorway_choices(lift, other).is_empty():
+				_add_doorway(lift, other, level)
+				highest = level
+				break
+	lift["levels"] = highest + 1 - PLANT_LEVEL
 
 
 ## Until districts are defined: the areas, not of the excluded kinds, nearer to the given area than

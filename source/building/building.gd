@@ -27,7 +27,7 @@ var strips := {}
 var built := {}
 ## Doorway index -> SlidingDoor, for doorways with an area built on either side.
 var doors := {}
-## The lifts of every core.
+## The lifts of every core, and the goods lifts.
 var lifts: Array[Lift] = []
 
 var _since_update := 0.0
@@ -54,10 +54,13 @@ func _init(building_plan: BuildingPlan) -> void:
 func _ready() -> void:
 	var cell_size := AreaLayout.CELL_SIZE
 	for core in plan.areas:
-		if core["kind"] != "stair_core":
-			continue
-		for placement: Dictionary in AreaLayout.core_placements(plan, core)["lifts"]:
-			var lift := Lift.new(placement["stops"])
+		var placements: Array = []
+		if core["kind"] == "stair_core":
+			placements = AreaLayout.core_placements(plan, core)["lifts"]
+		elif core["kind"] == "goods_lift":
+			placements = [AreaLayout.goods_shaft(plan, core)]
+		for placement: Dictionary in placements:
+			var lift: Lift = GoodsLift.new(placement["stops"]) if core["kind"] == "goods_lift" else Lift.new(placement["stops"])
 			var centre := Vector2(placement["cells"].get_center()) * cell_size
 			lift.position = area_origin(core, 0) + Vector3(centre.x, 0.0, centre.y)
 			lift.rotation.y = atan2(placement["front"].x, placement["front"].y)
@@ -155,7 +158,7 @@ func _key(area: Dictionary, level: int) -> String:
 
 
 func _floor_levels(area: Dictionary) -> Array:
-	if area["kind"] == "stair_core":
+	if BuildingPlan.CORE_KINDS.has(area["kind"]):
 		return range(area["level"], area["level"] + area["levels"])
 	return [area["level"]]
 

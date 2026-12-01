@@ -47,7 +47,7 @@ func _verify_plan(seed_value: int) -> void:
 	for level in [BuildingPlan.PLANT_LEVEL, BuildingPlan.PLANT_LEVEL + 1]:
 		var present := plan.areas_on(level)
 		for i in present.size():
-			_verify(present[i]["kind"] in ["plant_room", "stair_core"], label + ": only plant rooms and cores below ground (%s)" % present[i]["designation"])
+			_verify(present[i]["kind"] in ["plant_room", "stair_core", "goods_lift"], label + ": only plant rooms, cores and goods lifts below ground (%s)" % present[i]["designation"])
 			for j in range(i + 1, present.size()):
 				_verify(not plan.overlaps(present[i], present[j]), label + ": %s and %s overlap below ground" % [present[i]["designation"], present[j]["designation"]])
 	var plants := plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "plant_room")
@@ -56,12 +56,19 @@ func _verify_plan(seed_value: int) -> void:
 		_verify(plant["level"] == BuildingPlan.PLANT_LEVEL and plant["levels"] == 2, label + ": %s on the plant level" % plant["designation"])
 		var cores := plan.neighbours(plant["id"]).filter(func(id: int) -> bool: return plan.areas[id]["kind"] == "stair_core")
 		_verify(cores.size() == 1 and plan.occupies(plan.areas[cores[0]], 0), label + ": %s reached by a core from the ground floor" % plant["designation"])
+		var goods := plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "goods_lift" and a["plant"] == plant["id"])
+		_verify(goods.size() == 1 and plan.neighbours(goods[0]["id"]).has(plant["id"]) and plan.exits_for(goods[0], 0).size() == 1, label + ": %s has a goods lift from the plant level to the ground floor" % plant["designation"])
 		var served := plan.plant_of_room.keys().filter(func(r: int) -> bool: return plan.plant_of_room[r] == plant["id"])
 		_verify(served.size() >= 1 and served.size() <= BuildingPlan.PLANT_ROOMS_SERVED, label + ": %s serves one to three battery rooms" % plant["designation"])
 	for room in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room"):
 		_verify(plan.plant_of_room.has(room["id"]), label + ": %s served by a plant room" % room["designation"])
 	for area in plan.areas.filter(func(a: Dictionary) -> bool: return not BuildingPlan.UNFED_KINDS.has(a["kind"])):
 		_verify(plan.districts.has(area["id"]), label + ": %s in a district" % area["designation"])
+	var cores := plan.areas.filter(func(a: Dictionary) -> bool: return BuildingPlan.CORE_KINDS.has(a["kind"]))
+	for i in cores.size():
+		for j in range(i + 1, cores.size()):
+			var shared: bool = cores[i]["level"] <= cores[j]["level"] + cores[j]["levels"] - 1 and cores[j]["level"] <= cores[i]["level"] + cores[i]["levels"] - 1
+			_verify(not (shared and cores[i]["footprint"].grow(1).intersects(cores[j]["footprint"])), label + ": %s and %s next to each other" % [cores[i]["designation"], cores[j]["designation"]])
 	_verify(plan.areas.size() >= 50 and plan.areas.size() <= 60, label + ": 50 to 60 areas (%d)" % plan.areas.size())
 
 	_verify(plan.reachable_area_count(0) == plan.open_area_count(), label + ": every area but the locked ones reachable from the control room without access files")

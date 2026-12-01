@@ -24,6 +24,10 @@ func _verify_seed(seed_value: int) -> void:
 		if area["kind"] == "plant_room":
 			_verify(power.live(area["id"]) and not power.has_breaker(area["id"]), label + ": plant room always live")
 			continue
+		if area["kind"] == "goods_lift":
+			# Straight from its plant room: live while a unit there is on line.
+			_verify(not power.has_breaker(area["id"]) and power.live(area["id"]) == (power.supply(area["plant"]) > 0.0), label + ": %s runs from its plant room" % area["designation"])
+			continue
 		var id: int = area["id"]
 		var steps := 0
 		while power.feeder[id] >= 0 and steps < plan.areas.size():

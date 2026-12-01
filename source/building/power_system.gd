@@ -61,6 +61,8 @@ func _init(building_plan: BuildingPlan) -> void:
 		if area["kind"] == "plant_room":
 			_add_units(area)
 			continue
+		if area["kind"] == "goods_lift":
+			continue
 		load[area["id"]] = area_load(area)
 		closed[area["id"]] = false
 		_children[area["id"]] = []
@@ -117,10 +119,12 @@ func _add_units(plant: Dictionary) -> void:
 				"released": prop["running"], "stage": 0, "remaining": 0.0})
 
 
-## Whether an area has power. The plant room always has.
+## Whether an area has power. The plant room always has; a goods lift, straight from its plant
+## room, while a unit there is on line.
 func live(id: int) -> bool:
 	if not closed.has(id):
-		return true
+		var area: Dictionary = plan.areas[id]
+		return area["kind"] != "goods_lift" or supply(area["plant"]) > 0.0
 	return closed[id] and (unlimited or feeder[id] < 0 or live(feeder[id]))
 
 
