@@ -1,9 +1,9 @@
 class_name FloorStrips
 extends RefCounted
 ## Floor strips (design specification section 3.4): painted lines on the floor, followed to a
-## destination. So far one: a yellow strip from the plant room to the battery rooms. It leaves the
-## plant room at the power terminal as one line and splits at junctions towards each battery room,
-## running up the stairs between levels and never through a service tunnel.
+## destination. So far one kind: a yellow strip from each plant room to the battery rooms it serves.
+## It leaves the plant room at the power terminal as one line and splits at junctions towards each
+## battery room, running up the stairs between levels and never through a service tunnel.
 ##
 ## The route is found twice: through the areas (breadth-first over the doorways, and up and down
 ## the cores), then through each area's floor (breadth-first over its open cells, round the
@@ -21,7 +21,20 @@ const PROP_FOOTPRINTS := {"generator": Vector2(2.9, 5.9), "terminal": Vector2(1.
 ## Area id and level, as "id:level" -> [[from, to], ...] segments (Vector3, area metres) of the
 ## yellow strip.
 static func compute(plan: BuildingPlan) -> Dictionary:
-	var plant: Dictionary = plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "plant_room")[0]
+	var ports := {}
+	for plant in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "plant_room"):
+		_route(plan, plant, ports)
+	var segments := {}
+	for node: String in ports:
+		var id := int(node.get_slice(":", 0))
+		var level := int(node.get_slice(":", 1))
+		segments[node] = _within(plan, plan.areas[id], level, ports[node])
+	return segments
+
+
+## Adds to `ports` ("id:level" -> the ports of each area on a route) the routes from one plant room
+## to each battery room it serves.
+static func _route(plan: BuildingPlan, plant: Dictionary, ports: Dictionary) -> void:
 	var start := _key(plant["id"], plant["level"])
 	# Breadth-first through the areas: over the doorways (never into a tunnel) and up and down cores.
 	var parents := {start: []}
@@ -49,8 +62,8 @@ static func compute(plan: BuildingPlan) -> Dictionary:
 				queue.append(step[0])
 
 	# The ports of each area on the route: where the strip enters and leaves it.
-	var ports := {start: [{"start": true}]}
-	for room in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room"):
+	ports.get_or_add(start, []).append({"start": true})
+	for room in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room" and plan.plant_of_room.get(a["id"]) == plant["id"]):
 		var node := _key(room["id"], room["level"])
 		if not parents.has(node):
 			continue
@@ -62,13 +75,6 @@ static func compute(plan: BuildingPlan) -> Dictionary:
 				if not ports.get_or_add(side, []).has(link):
 					ports[side].append(link)
 			node = previous
-
-	var segments := {}
-	for node: String in ports:
-		var id := int(node.get_slice(":", 0))
-		var level := int(node.get_slice(":", 1))
-		segments[node] = _within(plan, plan.areas[id], level, ports[node])
-	return segments
 
 
 static func _key(id: int, level: int) -> String:

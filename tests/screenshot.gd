@@ -16,7 +16,8 @@ extends Node
 ## of the first air handling unit in the climate plant. --kind=NAME stands just inside the first
 ## doorway of the first area of that kind, looking in (turned by --yaw). --lift stands before the
 ## first lift as its doors open; --lift-car stands in its car. --storage-terminal powers the
-## storage set, presses E at its first terminal and enters DIR. --packs takes the first disk pack in
+## storage set, presses E at its first terminal and enters DIR (with --text-file, at the terminal
+## holding the first text file, and enters TYPE for it). --packs takes the first disk pack in
 ## media handling and looks at the second. --locked-door stands before the first locked door.
 ## --application enters HELP at the first application terminal.
 
@@ -188,6 +189,12 @@ func _ready() -> void:
 	if OS.get_cmdline_user_args().has("--storage-terminal"):
 		# Power the storage set, stand at its first terminal, press E there and list its files.
 		var storage: Dictionary = main.plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "storage_set")[0]
+		var archive: Archive = main.building.archive
+		var holder := ""
+		if OS.get_cmdline_user_args().has("--text-file"):
+			# The terminal holding the first text file instead, which is shown with TYPE.
+			holder = archive.terminals.keys().filter(func(t: String) -> bool: return archive.names(t).has(Archive.TEXT_FILES.keys()[0]))[0]
+			storage = main.plan.areas[archive.terminals[holder]["area"]]
 		var id: int = storage["id"]
 		while id >= 0:
 			main.building.power.closed[id] = true
@@ -195,6 +202,8 @@ func _ready() -> void:
 		main.building.power.changed.emit()
 		var layout := AreaLayout.for_area(main.plan, storage, storage["level"])
 		var first: Dictionary = layout.storage_terminals[0]
+		if holder != "":
+			first = layout.storage_terminals.filter(func(t: Dictionary) -> bool: return "S%04d" % t["number"] == holder)[0]
 		var facing := Vector3(sin(first["yaw"]), 0.0, cos(first["yaw"]))
 		main.player.global_position = main.building.area_origin(storage, storage["level"]) + first["position"] + facing * 0.9
 		main.player.rotation.y = first["yaw"]
@@ -204,7 +213,7 @@ func _ready() -> void:
 			await get_tree().physics_frame
 		main.player._interact()
 		if main.player.terminal != null:
-			main.player.terminal.console.submit_text("DIR")
+			main.player.terminal.console.submit_text("TYPE " + Archive.TEXT_FILES.keys()[0] if holder != "" else "DIR")
 	if OS.get_cmdline_user_args().has("--packs"):
 		# In media handling: take the first disk pack with E, then look at the second, highlighted.
 		var packs: Dictionary = main.building.archive.packs

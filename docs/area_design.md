@@ -60,7 +60,9 @@ Open: the required count of each kind; the number of additional slots and which 
 
 Consequence: the building is streamed. The whole plan is generated as data at the start; each area's geometry is built as the player approaches and freed when far away (design specification §3.3.2).
 
-Open: number of areas and levels; target time to cross the building.
+As built so far: three storeys of 50–60 areas, three storage sets among them, over a plant level two storeys below ground (§4.1); a step toward the full size, which is still open.
+
+Open: number of areas and levels at full size; target time to cross the building.
 
 ### 1.5 Size of an area
 
@@ -188,7 +190,9 @@ Sterile. Offices are mostly empty: perhaps a desk, and in some a terminal. Some 
 
 Generation and distribution of the building's power. The plant room is the physical side of what the power terminal reports, and the power terminal is in it.
 
-There is exactly one plant room in every building.
+Plant rooms stand on their own on the plant level below ground: the generator hall's floor is two storeys down (level −2), its height filling both basement storeys. Nothing else is on the plant level but the ways down: each plant room has a stair core beside it, rising from the plant level to the ground floor, its lobby on the plant level opening into the hall (the core passes the storey between without a lobby). Plant rooms are not joined to each other underground; each is reached from above through its own core. A goods lift (§6.2) will be added later.
+
+Each plant room serves at most three battery and switchgear rooms (§14), and only those: the plant rooms are separate supplies. A building has as many plant rooms as its battery rooms and load need: one for every three battery rooms, and more if the load needs it, so that every plant room can carry the whole load of the districts it serves with all its units on line. The first plant room is beneath the area around the control room, reached by a core from beside it; it serves the district of the control room.
 
 ### 4.2 Generation
 
@@ -201,8 +205,8 @@ Generation is physical. The plant holds several generator units, of which only s
 | Trips | A unit tripping off line is the in-world cause of the storyteller's power outages (design specification §2.5) |
 | Source | Unstated. Fuel or any other input is not tracked |
 | Station supply | The plant room itself is always powered. The separate supply that makes this so is not shown. The plant room therefore has no breaker box |
-| Units | Four to six, by seed; two running at the start |
-| Power terminal | A working terminal. Until power chains exist it shows the plant's status (each unit running or stopped) when it starts, and nothing can yet be started from it |
+| Units | Six in every plant room, each rated 500 kW: 3 MW a plant room. Numbered through the building (the second plant room's are units 7 to 12). In the first plant room two are running at the start; every other plant room starts with all six stopped |
+| Power terminal | A working terminal in each plant room, reporting and starting that plant room's units and the circuits it serves (design specification §2.3) |
 
 ### 4.3 Layout
 
@@ -538,7 +542,7 @@ There is one battery and switchgear room in each district.
 | Ventilation | Extract grilles high on the walls, as battery rooms need to vent hydrogen |
 | Sound | The hum of the switchgear |
 
-As built: the battery room holds rows of cells on low racks, with red and black terminals and a copper bus bar along each rack; warning boards (battery acid, high voltage, no naked flames), extract grilles high on both long walls, and an eyewash station beside the first doorway. The switchgear room holds a cabinet per feeder, labelled with the area it feeds, with a lit lamp. Until districts are defined, each battery room feeds the areas nearer to it than to any other (every area but the plant room and the battery rooms); where there are more feeders than cabinets, a cabinet feeds several.
+As built: the battery room holds rows of cells on low racks, with red and black terminals and a copper bus bar along each rack; warning boards (battery acid, high voltage, no naked flames), extract grilles high on both long walls, and an eyewash station beside the first doorway. The switchgear room holds a cabinet per feeder, labelled with the area it feeds, with a lit lamp. Districts: every area but the plant rooms and the battery rooms belongs to one battery room. The battery rooms are first grouped among the plant rooms, at most three to a plant room, near one another; each area is then given to the nearest group with load to spare (the largest areas first, so that a plant room's districts never draw more than its 3 MW), and within its group to the nearest battery room. A building has about one battery room for each megawatt of load. Where there are more feeders than cabinets, a cabinet feeds several.
 
 ## 15. Media handling rooms
 
@@ -619,7 +623,7 @@ As built: three rooms. The canteen has tables with their chairs pushed in and a 
 
 | # | Question |
 |---|---|
-| 1 | Required count of each kind; number of additional slots (§1.3). Fixed so far: one plant room (§4), one control room (§5), one climate plant (§9); several fire suppression plants, one per district (§8); two transmission rooms (§10); one index room, near the control room (§11); several cable vaults, one per district (§12); one or two media vaults (§13); one battery and switchgear room per district (§14); at least one media handling room (§15). Workshops and staff facilities fill additional slots (§16, §17) |
+| 1 | Required count of each kind; number of additional slots (§1.3). Fixed so far: plant rooms by load and battery rooms, on the plant level (§4), one control room (§5), one climate plant (§9); several fire suppression plants, one per district (§8); two transmission rooms (§10); one index room, near the control room (§11); several cable vaults, one per district (§12); one or two media vaults (§13); one battery and switchgear room per district (§14); at least one media handling room (§15). Workshops and staff facilities fill additional slots (§16, §17) |
 | 2 | Number of areas and levels; target time to cross the building (§1.4) |
 | 3 | Size range for each kind (§1.5) |
 | 4 | Fittings for each kind (§1.6) |

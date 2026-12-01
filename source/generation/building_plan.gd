@@ -15,7 +15,9 @@ extends RefCounted
 ## beside it rising through every level, then every other area attached to the side
 ## of one already placed on its level, with a doorway in the shared wall. Where two
 ## areas on a level touch without a doorway, one is sometimes added, forming loops.
-## Service tunnels are placed last, routed through the space between the areas.
+## Service tunnels are placed after, routed through the space between the areas. Last the plant
+## level, two storeys below ground: the battery rooms are grouped among plant rooms, the districts
+## drawn, and each plant room placed beside a stair core reaching down from the ground floor.
 
 ## Kind -> { "size_min", "size_max" (cells, including the area's own outer wall), "levels" }.
 const KINDS := {
@@ -36,19 +38,27 @@ const KINDS := {
 	## Sizes follow from the grid of halls (AreaLayout.storage_set_size()): three or four columns, two or three rows.
 	"storage_set": {"size_min": Vector2i(34, 118), "size_max": Vector2i(44, 174), "levels": 1},
 }
-## Test configuration (design notes: a small building to walk and check; not the real size).
+## Test configuration (design notes: a step toward the real size, still to grow). Levels 0 to
+## LEVEL_COUNT - 1 above ground; the plant level below them.
 const LEVEL_COUNT := 3
-## One climate plant (it holds the environmental terminal); fire suppression plants one per district,
-## two in the test building; two transmission rooms; one index room, placed near the control room;
-## cable vaults and battery and switchgear rooms one per district, two of each in the test building;
-## one media vault; one media handling room (docs/area_design.md sections 8 to 15); one storage set
-## in the test building (section 2).
-const REQUIRED := {"storage_set": 1, "control_room": 1, "plant_room": 1, "stair_core": 2, "office_corridors": 3, "climate_plant": 1, "fire_suppression": 2,
-	"transmission_room": 2, "index_room": 1, "cable_vault": 2, "media_vault": 1,
-	"battery_room": 2, "media_handling": 1}
+## The plant level: the floor of the plant rooms, two storeys below ground, their hall filling both
+## basement storeys (docs/area_design.md section 4.1). Nothing else stands there but the cores down.
+const PLANT_LEVEL := -2
+## One climate plant (it holds the environmental terminal); fire suppression plants and cable vaults
+## one per district; three transmission rooms; one index room, placed near the control room; about
+## one battery and switchgear room per megawatt of load; one media vault; one media handling room
+## (docs/area_design.md sections 8 to 15); three storage sets (section 2). Plant rooms are not
+## counted here: they follow from the battery rooms and the load.
+const REQUIRED := {"storage_set": 3, "control_room": 1, "stair_core": 4, "office_corridors": 6, "climate_plant": 1, "fire_suppression": 4,
+	"transmission_room": 3, "index_room": 1, "cable_vault": 4, "media_vault": 1,
+	"battery_room": 5, "media_handling": 1}
 ## Additional slots: workshops and staff facilities (docs/area_design.md sections 16 and 17), and
 ## further office corridors.
-const ADDITIONAL_SLOTS := 3
+const ADDITIONAL_SLOTS := 10
+## Each plant room: six units of 500 kW. It serves at most PLANT_ROOMS_SERVED battery rooms, whose
+## districts together never draw more than this.
+const PLANT_CAPACITY := 3000.0
+const PLANT_ROOMS_SERVED := 3
 const ADDITIONAL_KINDS := ["staff_facilities", "maintenance_workshop", "office_corridors"]
 ## Kinds that are locked areas: every doorway into them is locked, and nothing else is attached to
 ## them, so the lock never cuts off any other area (docs/area_design.md section 13).
@@ -73,6 +83,11 @@ var areas: Array[Dictionary] = []
 ## Each doorway: { "a": id, "b": id, "level": int, "cell": Vector2i (the cell of area a at
 ## the shared wall), "side": Vector2i (outward from a, toward b), "locked": bool }.
 var doorways: Array[Dictionary] = []
+## Area id -> id of the battery room whose district it is in (every area but the plant rooms and
+## the battery rooms).
+var districts := {}
+## Battery room id -> id of the plant room serving it.
+var plant_of_room := {}
 
 var _rng := RandomNumberGenerator.new()
 var _designation_counts := {}
@@ -202,6 +217,7 @@ func _place() -> void:
 	_join_core_levels()
 	_add_loops()
 	_place_tunnels()
+	_place_plants()
 	_lock_locked_kinds()
 	_lock_control_room_door()
 
@@ -545,10 +561,15 @@ func _place_tunnels() -> void:
 				if gap >= 4 and gap <= 40 and hops_between(hosts[i]["id"], hosts[j]["id"]) >= TUNNEL_MINIMUM_HOPS:
 					pairs.append([hosts[i], hosts[j]])
 		_shuffle(pairs)
+		# A centre-line cell is clear when it and its eight neighbours are free: the occupied cells
+		# grown by one, made once for the level and grown again round each tunnel placed.
+		var blocked := _grown(_occupied_cells(level))
 		for pair: Array in pairs:
 			if placed >= TUNNELS_PER_LEVEL:
 				break
-			if _route_tunnel(pair[0], pair[1], level, number + 1):
+			var tunnel := _route_tunnel(pair[0], pair[1], level, number + 1, blocked)
+			if not tunnel.is_empty():
+				blocked.merge(_grown(tunnel["cells"]))
 				placed += 1
 				number += 1
 
@@ -560,16 +581,20 @@ func _rect_gap(a: Rect2i, b: Rect2i) -> int:
 	return dx + dz
 
 
-## Tries a few doorway positions on the sides of `a` and `b` that face each other; on success
-## adds the tunnel area and its two doorways.
-func _route_tunnel(a: Dictionary, b: Dictionary, level: int, number: int) -> bool:
-	# A centre-line cell is clear when it and its eight neighbours are free: grow the occupied
-	# cells by one, once, and test membership.
-	var blocked := {}
-	for cell: Vector2i in _occupied_cells(level):
+## The cells and every cell beside them, as a set.
+func _grown(cells: Dictionary) -> Dictionary:
+	var result := {}
+	for cell: Vector2i in cells:
 		for dz in range(-1, 2):
 			for dx in range(-1, 2):
-				blocked[cell + Vector2i(dx, dz)] = true
+				result[cell + Vector2i(dx, dz)] = true
+	return result
+
+
+## Tries a few doorway positions on the sides of `a` and `b` that face each other, routing
+## through cells not `blocked`; on success adds the tunnel area and its two doorways and returns
+## it, otherwise an empty dictionary.
+func _route_tunnel(a: Dictionary, b: Dictionary, level: int, number: int, blocked: Dictionary) -> Dictionary:
 	for attempt in TUNNEL_ATTEMPTS:
 		var start := _tunnel_end(a, b, level)
 		var finish := _tunnel_end(b, a, level)
@@ -597,8 +622,8 @@ func _route_tunnel(a: Dictionary, b: Dictionary, level: int, number: int) -> boo
 			var host: Dictionary = end[0]
 			var info: Dictionary = end[1]
 			doorways.append({"a": host["id"], "b": tunnel["id"], "level": level, "cell": info["wall"], "side": info["side"], "locked": false})
-		return true
-	return false
+		return tunnel
+	return {}
 
 
 ## A doorway position on the side of `area` facing `toward`: the area's wall cell, the side,
@@ -680,7 +705,8 @@ func _find_route(from: Vector2i, first: Vector2i, to: Vector2i, blocked: Diction
 				if blocked.has(next) or not limits.has_point(next):
 					continue
 				var next_cost := cost + 1 + (TUNNEL_TURN_COST if index != state.z else 0)
-				if next_cost > TUNNEL_LONGEST * 2:
+				# Too long already, or too far from the end to reach it in time.
+				if next_cost + absi(to.x - next.x) + absi(to.y - next.y) > TUNNEL_LONGEST * 2:
 					continue
 				var next_state := Vector3i(next.x, next.y, index)
 				if best.get(next_state, 1 << 30) <= next_cost:
@@ -711,14 +737,173 @@ func protected_zones(plant: Dictionary) -> Array[Dictionary]:
 	return _nearest_served(plant, UNPROTECTED_KINDS)
 
 
-## Kinds no battery and switchgear room feeds: the plant room is on the station supply.
+## Kinds no battery and switchgear room feeds: the plant rooms are on the station supply.
 const UNFED_KINDS := ["plant_room", "battery_room"]
 
 
-## The areas a battery and switchgear room feeds: of every area but the plant room and the battery
-## rooms, those nearer to this room than to any other (docs/area_design.md section 14).
+## The areas a battery and switchgear room feeds: its district (docs/area_design.md section 14).
 func fed_areas(room: Dictionary) -> Array[Dictionary]:
-	return _nearest_served(room, UNFED_KINDS)
+	var result: Array[Dictionary] = []
+	for area in areas:
+		if districts.get(area["id"], -1) == room["id"]:
+			result.append(area)
+	return result
+
+
+## The plant room serving an area: through its battery room, or the area's own if it is a battery room.
+func plant_serving(id: int) -> int:
+	return plant_of_room.get(districts.get(id, id), -1)
+
+
+# ---------------------------------------------------------------------------
+# The plant level (docs/area_design.md sections 4.1 and 14)
+# ---------------------------------------------------------------------------
+
+## Groups the battery rooms among plant rooms and draws the districts so that no plant room's
+## districts draw more than it can give; then places each group's plant room on the plant level,
+## beside a stair core down from the ground floor. The first group, the one serving the control
+## room, has its plant room beneath the area around the control room.
+func _place_plants() -> void:
+	var rooms := areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room")
+	var total := 0.0
+	for area in areas:
+		if not UNFED_KINDS.has(area["kind"]):
+			total += PowerSystem.area_load(area)
+	var count := maxi(ceili(rooms.size() / float(PLANT_ROOMS_SERVED)), ceili(total / PLANT_CAPACITY))
+	var groups: Array = []
+	# A margin for the plant level's own cores, placed after the districts are first drawn.
+	while true:
+		groups = _group_rooms(rooms, count)
+		if _draw_districts(groups, PLANT_CAPACITY - 50.0) or count >= rooms.size():
+			break
+		count += 1
+	var first := groups.filter(func(group: Array) -> bool: return group.has(districts.get(0)))
+	if not first.is_empty():
+		groups.erase(first[0])
+		groups.push_front(first[0])
+	for i in groups.size():
+		_place_plant(groups[i], i == 0)
+	if not _draw_districts(groups, PLANT_CAPACITY):
+		push_error("BuildingPlan: a plant room's districts exceed its supply (seed %d)" % seed_value)
+
+
+## The battery rooms (their ids) in count groups of at most PLANT_ROOMS_SERVED, near one another:
+## each group grows from a room as far as can be from the others' first rooms, the first from the
+## room nearest the control room.
+func _group_rooms(rooms: Array, count: int) -> Array:
+	var by_distance := rooms.duplicate()
+	by_distance.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return separation(a, areas[0]) < separation(b, areas[0]))
+	var seeds: Array = [by_distance[0]]
+	while seeds.size() < count:
+		var farthest: Dictionary = {}
+		var farthest_distance := -1.0
+		for room: Dictionary in rooms:
+			if seeds.has(room):
+				continue
+			var nearest := INF
+			for chosen: Dictionary in seeds:
+				nearest = minf(nearest, separation(room, chosen))
+			if nearest > farthest_distance:
+				farthest = room
+				farthest_distance = nearest
+		seeds.append(farthest)
+	var groups: Array = []
+	for chosen: Dictionary in seeds:
+		groups.append([chosen["id"]])
+	var rest := rooms.filter(func(room: Dictionary) -> bool: return not seeds.has(room))
+	for room: Dictionary in rest:
+		var best := -1
+		for g in groups.size():
+			if groups[g].size() >= PLANT_ROOMS_SERVED:
+				continue
+			if best < 0 or separation(room, areas[groups[g][0]]) < separation(room, areas[groups[best][0]]):
+				best = g
+		groups[best].append(room["id"])
+	return groups
+
+
+## Gives every fed area to a battery room: to the nearest group with load to spare under
+## the capacity, the largest areas first, and within it to the nearest battery room. False if some
+## area fits no group.
+func _draw_districts(groups: Array, capacity: float) -> bool:
+	districts.clear()
+	var spare: Array[float] = []
+	for group: Array in groups:
+		var used := 0.0
+		for id: int in group:
+			used += PowerSystem.area_load(areas[id])
+		spare.append(capacity - used)
+	var fed := areas.filter(func(a: Dictionary) -> bool: return not UNFED_KINDS.has(a["kind"]))
+	fed.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var load_a := PowerSystem.area_load(a)
+		var load_b := PowerSystem.area_load(b)
+		return load_a > load_b or (load_a == load_b and a["id"] < b["id"]))
+	for area: Dictionary in fed:
+		var order := range(groups.size())
+		order.sort_custom(func(g: int, h: int) -> bool: return _group_distance(area, groups[g]) < _group_distance(area, groups[h]))
+		var chosen := -1
+		for g: int in order:
+			if spare[g] >= PowerSystem.area_load(area):
+				chosen = g
+				break
+		if chosen < 0:
+			return false
+		spare[chosen] -= PowerSystem.area_load(area)
+		var room: int = groups[chosen][0]
+		for id: int in groups[chosen]:
+			if separation(area, areas[id]) < separation(area, areas[room]):
+				room = id
+		districts[area["id"]] = room
+	return true
+
+
+func _group_distance(area: Dictionary, group: Array) -> float:
+	var nearest := INF
+	for id: int in group:
+		nearest = minf(nearest, separation(area, areas[id]))
+	return nearest
+
+
+## A stair core beside an area of the ground floor, reaching down to the plant level, and the
+## group's plant room beside the core there; tried from the ground-floor areas nearest the group's
+## battery rooms (for the first group, the control room and its neighbours).
+func _place_plant(group: Array, first: bool) -> void:
+	var target := Vector2.ZERO
+	for id: int in group:
+		target += Vector2(areas[id]["footprint"].get_center())
+	target /= group.size()
+	var hosts := _doorway_hosts(0).filter(func(a: Dictionary) -> bool: return a["kind"] != "stair_core" and not is_tunnel(a))
+	# Nearest the group's battery rooms first; for the first group, the control room and its
+	# neighbours first, nearest the control room, and only then the rest.
+	if first:
+		target = Vector2(areas[0]["footprint"].get_center())
+	hosts.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return Vector2(a["footprint"].get_center()).distance_to(target) < Vector2(b["footprint"].get_center()).distance_to(target))
+	if first:
+		var near := hosts.filter(func(a: Dictionary) -> bool: return hops_between(0, a["id"]) <= 1)
+		hosts = near + hosts.filter(func(a: Dictionary) -> bool: return not near.has(a))
+	var core_size: Vector2i = KINDS["stair_core"]["size_min"]
+	var spans := 1 - PLANT_LEVEL
+	for host: Dictionary in hosts:
+		for attempt in ATTACH_ATTEMPTS:
+			var core_rect := _beside(host["footprint"], core_size, AreaLayout.DIRECTIONS[_rng.randi_range(0, 3)])
+			if not _free(core_rect, PLANT_LEVEL, spans) or _doorway_choices(host, {"kind": "stair_core", "footprint": core_rect}).is_empty():
+				continue
+			for side: Vector2i in AreaLayout.DIRECTIONS:
+				var plant_rect := _beside(core_rect, _random_size("plant_room"), side)
+				if not _free(plant_rect, PLANT_LEVEL, KINDS["plant_room"]["levels"]):
+					continue
+				var core_record := {"kind": "stair_core", "footprint": core_rect}
+				if _doorway_choices(core_record, {"kind": "plant_room", "footprint": plant_rect}).is_empty():
+					continue
+				var core := _add_area("stair_core", PLANT_LEVEL, spans, core_rect)
+				_add_doorway(host, core, 0)
+				var plant := _add_area("plant_room", PLANT_LEVEL, KINDS["plant_room"]["levels"], plant_rect)
+				_add_doorway(core, plant, PLANT_LEVEL)
+				for id: int in group:
+					plant_of_room[id] = plant["id"]
+				return
+	push_error("BuildingPlan: no room for a plant room (seed %d)" % seed_value)
 
 
 ## Until districts are defined: the areas, not of the excluded kinds, nearer to the given area than

@@ -42,6 +42,28 @@ func _verify_plan(seed_value: int) -> void:
 		var ordinary := present.filter(func(a: Dictionary) -> bool: return a["kind"] != "stair_core" and a["level"] == level)
 		_verify(not ordinary.is_empty(), label + ": level %d holds an area other than a core" % level)
 
+	# The plant level: plant rooms with their floor on it, each beside a core reaching the ground
+	# floor, and nothing else there; every battery room served by one plant room, at most three each.
+	for level in [BuildingPlan.PLANT_LEVEL, BuildingPlan.PLANT_LEVEL + 1]:
+		var present := plan.areas_on(level)
+		for i in present.size():
+			_verify(present[i]["kind"] in ["plant_room", "stair_core"], label + ": only plant rooms and cores below ground (%s)" % present[i]["designation"])
+			for j in range(i + 1, present.size()):
+				_verify(not plan.overlaps(present[i], present[j]), label + ": %s and %s overlap below ground" % [present[i]["designation"], present[j]["designation"]])
+	var plants := plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "plant_room")
+	_verify(plants.size() >= 2, label + ": at least two plant rooms")
+	for plant: Dictionary in plants:
+		_verify(plant["level"] == BuildingPlan.PLANT_LEVEL and plant["levels"] == 2, label + ": %s on the plant level" % plant["designation"])
+		var cores := plan.neighbours(plant["id"]).filter(func(id: int) -> bool: return plan.areas[id]["kind"] == "stair_core")
+		_verify(cores.size() == 1 and plan.occupies(plan.areas[cores[0]], 0), label + ": %s reached by a core from the ground floor" % plant["designation"])
+		var served := plan.plant_of_room.keys().filter(func(r: int) -> bool: return plan.plant_of_room[r] == plant["id"])
+		_verify(served.size() >= 1 and served.size() <= BuildingPlan.PLANT_ROOMS_SERVED, label + ": %s serves one to three battery rooms" % plant["designation"])
+	for room in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room"):
+		_verify(plan.plant_of_room.has(room["id"]), label + ": %s served by a plant room" % room["designation"])
+	for area in plan.areas.filter(func(a: Dictionary) -> bool: return not BuildingPlan.UNFED_KINDS.has(a["kind"])):
+		_verify(plan.districts.has(area["id"]), label + ": %s in a district" % area["designation"])
+	_verify(plan.areas.size() >= 50 and plan.areas.size() <= 60, label + ": 50 to 60 areas (%d)" % plan.areas.size())
+
 	_verify(plan.reachable_area_count(0) == plan.open_area_count(), label + ": every area but the locked ones reachable from the control room without access files")
 	for vault in plan.areas.filter(func(a: Dictionary) -> bool: return BuildingPlan.LOCKED_KINDS.has(a["kind"])):
 		_verify(plan.neighbours(vault["id"], false).is_empty() and not plan.neighbours(vault["id"]).is_empty(), label + ": %s reached only through locked doors" % vault["designation"])

@@ -90,7 +90,7 @@ func _update(streaming: bool) -> void:
 	if player == null:
 		return
 	var position := player.global_position
-	var player_level := clampi(floori((position.y + 0.5) / BuildingPlan.STOREY_HEIGHT), 0, plan.level_count - 1)
+	var player_level := clampi(floori((position.y + 0.5) / BuildingPlan.STOREY_HEIGHT), BuildingPlan.PLANT_LEVEL, plan.level_count - 1)
 	for area in plan.areas:
 		for level in _floor_levels(area):
 			var key := _key(area, level)
@@ -186,7 +186,7 @@ func _build(area: Dictionary, level: int, layout: AreaLayout = null, surfaces: A
 		elif terminal.designation == "APPLICATION TERMINAL" and not applications.is_empty():
 			archive.attach_terminal(terminal, applications.pop_front())
 		if terminal.designation == "POWER TERMINAL":
-			power.attach_terminal(terminal)
+			power.attach_terminal(terminal, id)
 	if node.storage_pool != null:
 		node.storage_pool.player = player
 		node.storage_pool.archive = archive

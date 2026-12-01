@@ -552,7 +552,8 @@ static func for_area(plan: BuildingPlan, area: Dictionary, level: int) -> AreaLa
 		"service_tunnel":
 			layout = generate_tunnel(plan, area)
 		"storage_set":
-			layout = generate_storage_set(seed_value, size, exits_wanted)
+			var sets := plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "storage_set")
+			layout = generate_storage_set(seed_value, size, exits_wanted, 1000 * sets.find(area))
 		"plant_room":
 			layout = generate_plant_room(seed_value, plan, area, exits_wanted)
 		"climate_plant":
@@ -1033,7 +1034,8 @@ func _build_stair(placement: Dictionary, index: int, count: int, level: int, des
 		var beside := _stair_cell(placement, Vector2(side[0], STAIR_WELL.y - 0.625))
 		var interior := beside.x >= 1 and beside.y >= 1 and beside.x <= size.x - 2 and beside.y <= size.y - 2
 		if interior and not well.has(beside) and not _lift_cells.has(beside):
-			signs.append({"text": "LEVEL %d\n%s" % [level, designation], "position": at.call(Vector2(side[1], STAIR_WELL.y - 0.9), 1.65),
+			var level_name := "PLANT LEVEL" if level == BuildingPlan.PLANT_LEVEL else "LEVEL %d" % level
+			signs.append({"text": "%s\n%s" % [level_name, designation], "position": at.call(Vector2(side[1], STAIR_WELL.y - 0.9), 1.65),
 				"yaw": yaw + side[2], "glyph_height": 0.16, "ink": Color(0.92, 0.8, 0.2), "background": Color(0.1, 0.1, 0.1), "board": true})
 			break
 
@@ -1146,6 +1148,9 @@ const STORAGE_FIXTURE_SPACING := 5
 ## Each storage terminal: { "position": Vector3, "yaw": float (its screen faces local +Z),
 ## "number": int, "hall": int }.
 var storage_terminals: Array[Dictionary] = []
+## Added to every storage terminal number of the set: a thousand for each set before it, so the
+## second set's terminals are 1001 on.
+var storage_number_base := 0
 
 
 ## Size of a storage set with the given grid of halls: across the halls in x, along them in y.
@@ -1168,9 +1173,10 @@ static func storage_doorway_cells(area_size: Vector2i, wall_runs_along_x: bool) 
 	return result
 
 
-static func generate_storage_set(seed_value: int, area_size: Vector2i, wanted: Array) -> AreaLayout:
+static func generate_storage_set(seed_value: int, area_size: Vector2i, wanted: Array, number_base := 0) -> AreaLayout:
 	var layout := AreaLayout.new()
 	layout._begin(seed_value, area_size)
+	layout.storage_number_base = number_base
 	layout.ceiling_height = STORAGE_CEILING
 	layout.floor_colour = Color(0.36, 0.37, 0.38)
 	layout.floor_tile_size = 0.6
@@ -1228,7 +1234,7 @@ func _carve_storage_set() -> void:
 			if _rng.randf() < 0.5:
 				for i in _rng.randi_range(1, 2):
 					missing[_rng.randi_range(0, per_hall - 1)] = true
-			var first_number := (hall - 1) * per_hall + 1
+			var first_number := storage_number_base + (hall - 1) * per_hall + 1
 			var end_margin := (STORAGE_HALL_LENGTH * s - STORAGE_TERMINALS_PER_SIDE * STORAGE_TERMINAL_PITCH) * 0.5
 			for index in per_hall:
 				if missing.has(index):
@@ -1274,8 +1280,8 @@ const PLANT_CEILING := 8.0
 const PLANT_ROOM_CEILING := 3.0
 const PLANT_BAND := 6
 const PLANT_CONTROL_LENGTH := 6
-const PLANT_UNITS_MIN := 4
-const PLANT_UNITS_MAX := 6
+## Six units in every plant room (docs/area_design.md section 4.2), numbered through the building.
+const PLANT_UNITS := 6
 const PLANT_UNITS_RUNNING := 2
 ## Clear floor between the band wall and the fronts of the units' control cabinets.
 const PLANT_WALKWAY := 3.5
@@ -1397,17 +1403,20 @@ func _furnish_plant_room(frame: Dictionary, plan: BuildingPlan, area: Dictionary
 				clear[cell.call(along, across)] = true
 
 	# Generating sets in a row down the hall, their control cabinets facing the walkway.
-	var count := _rng.randi_range(PLANT_UNITS_MIN, PLANT_UNITS_MAX)
+	# Two running in the first plant room only; the others start with every unit stopped.
+	var count := PLANT_UNITS
+	var plant_index := plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "plant_room").find(area)
+	var first_unit := plant_index * PLANT_UNITS
 	var running := {}
-	while running.size() < PLANT_UNITS_RUNNING:
+	while plant_index == 0 and running.size() < PLANT_UNITS_RUNNING:
 		running[_rng.randi_range(1, count)] = true
 	var pitch := (length - 2) * s / count
 	var unit_across := hall_from + PLANT_WALKWAY + GENERATOR_FRONT
 	for i in count:
 		var position: Vector3 = point.call(s + pitch * (i + 0.5), unit_across)
-		props.append({"kind": "generator", "position": position, "yaw": yaw_of.call(toward_band), "number": i + 1,
+		props.append({"kind": "generator", "position": position, "yaw": yaw_of.call(toward_band), "number": first_unit + i + 1,
 			"running": running.has(i + 1), "ceiling": PLANT_CEILING})
-		signs.append({"text": "UNIT %d" % (i + 1), "position": position + toward_band * (GENERATOR_FRONT + 0.01) + Vector3.UP * 1.72,
+		signs.append({"text": "UNIT %d" % (first_unit + i + 1), "position": position + toward_band * (GENERATOR_FRONT + 0.01) + Vector3.UP * 1.72,
 			"yaw": yaw_of.call(toward_band), "glyph_height": 0.08, "ink": Color(0.08, 0.08, 0.08), "background": Color(0.86, 0.85, 0.8)})
 		# High-bay lamps between the units, and over the walkway.
 		fixtures.append({"position": point.call(s + pitch * i, unit_across), "energy": 1.0, "high_bay": true})
@@ -2062,7 +2071,8 @@ func _furnish_transmission_room() -> void:
 	for line: Array in TRANSMISSION_LINES:
 		lines.append("%-5s %-20s %-11s IDLE" % line)
 	lines.append_array(["", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""])
-	_place_terminal("TRANSMISSION TERMINAL", lines, [[desk + inward * 0.45, mid, facing], [desk + inward * 0.45, mid + 2.5, facing]])
+	_place_terminal("TRANSMISSION TERMINAL", lines, [[desk + inward * 0.45, mid, facing], [desk + inward * 0.45, mid + 2.5, facing],
+		[desk + inward * 0.45, mid - 2.5, facing], [desk + inward * 2.5, mid, facing]])
 	# The line status panel: a lamp each for idle, busy and fault on every line.
 	var panel := desk + inward * 0.05
 	var panel_grey := Color(0.3, 0.31, 0.3)

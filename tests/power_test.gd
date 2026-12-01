@@ -31,21 +31,39 @@ func _verify_seed(seed_value: int) -> void:
 			steps += 1
 		_verify(plan.areas[id]["kind"] == "battery_room", label + ": %s fed from a battery room" % area["designation"])
 	_verify(power.live(plan.areas[0]["id"]), label + ": control room live at the start")
-	_verify(power.load_now() <= power.supply(), label + ": load within supply at the start")
-	_verify(power.units.filter(func(u: Dictionary) -> bool: return u["state"] == "ON LINE").size() == AreaLayout.PLANT_UNITS_RUNNING, label + ": two sets on line at the start")
+	var plants := plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "plant_room")
+	_verify(plants.size() >= 2, label + ": at least two plant rooms (%d)" % plants.size())
+	for plant: Dictionary in plants:
+		_verify(power.load_now(plant["id"]) <= power.supply(plant["id"]), label + ": %s's load within its supply at the start" % plant["designation"])
+		_verify(power.units.filter(func(u: Dictionary) -> bool: return u["plant"] == plant["id"]).size() == AreaLayout.PLANT_UNITS, label + ": six units in %s" % plant["designation"])
+		var rooms := plan.plant_of_room.keys().filter(func(r: int) -> bool: return plan.plant_of_room[r] == plant["id"])
+		_verify(rooms.size() >= 1 and rooms.size() <= BuildingPlan.PLANT_ROOMS_SERVED, label + ": %s serves one to three battery rooms" % plant["designation"])
+		var full := 0.0
+		for id: int in power.load:
+			if plan.plant_serving(id) == plant["id"]:
+				full += power.load[id]
+		_verify(full <= AreaLayout.PLANT_UNITS * PowerSystem.UNIT_RATING, label + ": %s can carry all its districts (%d kW)" % [plant["designation"], full])
+	var first := plan.plant_serving(plan.areas[0]["id"])
+	_verify(power.units.filter(func(u: Dictionary) -> bool: return u["state"] == "ON LINE").size() == AreaLayout.PLANT_UNITS_RUNNING
+		and power.supply() == power.supply(first), label + ": two sets on line at the start, in the first plant room")
 
 	# Every breaker shows its feeder and whether that is live; CIRCUITS lists every circuit once.
 	for id: int in power.closed:
 		_verify(power.supplied(id) == (power.feeder[id] < 0 or power.live(power.feeder[id])), label + ": supply lamp follows the feeder")
-		_verify(power.feeder_name(id) == ("PLANT ROOM" if power.feeder[id] < 0 else plan.areas[power.feeder[id]]["designation"]), label + ": feeder named")
-	var listing := Listing.new()
-	power._circuits_command(listing, [])
-	_verify(listing.lines.size() == power.closed.size() + 1, label + ": CIRCUITS lists every circuit (%d lines for %d)" % [listing.lines.size(), power.closed.size()])
+		var plant_name: String = plan.areas[plan.plant_serving(id)]["designation"]
+		_verify(power.feeder_name(id) == (plant_name if power.feeder[id] < 0 else plan.areas[power.feeder[id]]["designation"]), label + ": feeder named")
+	# CIRCUITS at each power terminal lists its own circuits; together, every circuit once.
+	var listed := 0
+	for plant: Dictionary in plants:
+		var listing := Listing.new()
+		power._circuits_command(listing, [], plant["id"])
+		listed += listing.lines.size() - 1
+	_verify(listed == power.closed.size(), label + ": CIRCUITS lists every circuit (%d lines for %d)" % [listed, power.closed.size()])
 	var traced := Listing.new()
 	var deepest: int = power.closed.keys()[0]
 	var words: Array[String] = []
 	words.assign(Array(plan.areas[deepest]["designation"].split(" ")))
-	power._circuits_command(traced, words)
+	power._circuits_command(traced, words, first)
 	_verify(traced.lines.size() >= 3 and traced.lines.back().strip_edges().begins_with(plan.areas[deepest]["designation"]), label + ": CIRCUITS traces one area")
 
 	# Close every open breaker in turn: each either closes within the supply or is refused.
@@ -56,8 +74,11 @@ func _verify_seed(seed_value: int) -> void:
 		if not power.operate(id):
 			refused += 1
 			_verify(not power.closed[id], label + ": a refused breaker stays open")
-		_verify(power.load_now() <= power.supply(), label + ": load within supply after closing")
+		for plant: Dictionary in plants:
+			_verify(power.load_now(plant["id"]) <= power.supply(plant["id"]), label + ": load within each plant room's supply after closing")
 	_verify(refused > 0, label + ": the starting supply cannot carry the whole building")
+	var other: Dictionary = plants.filter(func(p: Dictionary) -> bool: return p["id"] != first)[0]
+	_verify(power.load_now(other["id"]) == 0.0, label + ": the other plant rooms' districts dark while they are stopped")
 
 	var stopped: Dictionary = power.units.filter(func(u: Dictionary) -> bool: return u["state"] == "STOPPED")[0]
 	_verify(power.start(stopped["number"]) != "", label + ": an unreleased set will not start")
@@ -73,7 +94,7 @@ func _verify_seed(seed_value: int) -> void:
 	for id: int in power.closed:
 		if not power.closed[id]:
 			_verify(power.operate(id), label + ": every breaker closes with every set on line")
-	_verify(power.load_now() <= power.supply(), label + ": every set on line carries the whole building")
+	_verify(power.load_now() == power.load.values().reduce(func(a: float, b: float) -> float: return a + b), label + ": every set on line carries the whole building")
 
 	# Free power (development): with every unit stopped and a feeder open, a breaker still closes and
 	# lights its area.

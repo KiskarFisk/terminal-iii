@@ -1,13 +1,14 @@
 class_name PowerSystem
 extends Node
 ## The building's power system (design specification section 2.3): every area's load, the
-## breakers, the chains through which areas are fed, and the generating sets of the plant room.
+## breakers, the chains through which areas are fed, and the generating sets of the plant rooms.
 ##
-## Each battery and switchgear room heads its district: it is fed from the plant, and each area of
-## its district is fed either directly from it or through an area nearer to it. An area is live
-## while its own breaker and every breaker up its chain are closed. A breaker refuses to close when
-## the load it would bring on would exceed the supply. With every set on line, the supply meets
-## the whole building's load.
+## Each battery and switchgear room heads its district: it is fed from its plant room, and each area
+## of its district is fed either directly from it or through an area nearer to it. An area is live
+## while its own breaker and every breaker up its chain are closed. Each plant room is a separate
+## supply for the districts it serves: a breaker refuses to close when the load it would bring on
+## would exceed the supply of its plant room. With all its sets on line, a plant room meets the whole
+## load of its districts (the plan draws them so).
 ##
 ## A stopped set must be released (by its release file, decrypted and run at the base terminal,
 ## once files exist)
@@ -23,8 +24,10 @@ const LOAD_DENSITY := {"control_room": 0.4, "office_corridors": 0.03, "stair_cor
 	"media_handling": 0.3, "maintenance_workshop": 0.08, "staff_facilities": 0.05}
 ## Chance that an area is fed through another area of its district rather than directly.
 const CHAIN_CHANCE := 0.35
-## Share of the supply drawn at the start.
+## Share of the first plant room's supply drawn at the start.
 const START_LOAD := 0.85
+## Every generating set's rating, kW: six to a plant room (BuildingPlan.PLANT_CAPACITY).
+const UNIT_RATING := 500.0
 ## The stages of starting a set and their durations in seconds: two hours from release to on line.
 const RUN_UP := [["PRE-HEATING", 5400.0], ["RUNNING UP", 1200.0], ["SYNCHRONISING", 600.0]]
 
@@ -35,9 +38,10 @@ var load := {}
 var feeder := {}
 ## Area id -> breaker closed.
 var closed := {}
-## {"number", "state" ("STOPPED", "STARTING", "ON LINE"), "released", "stage", "remaining"}.
+## {"number", "plant" (its plant room's id), "state" ("STOPPED", "STARTING", "ON LINE"), "released",
+## "stage", "remaining"}.
 var units: Array[Dictionary] = []
-var unit_capacity := 0.0
+var unit_capacity := UNIT_RATING
 ## Development only: breakers close regardless of supply, and an area is live whenever its own
 ## breaker is closed, whatever feeds it.
 var unlimited := false:
@@ -53,19 +57,13 @@ func _init(building_plan: BuildingPlan) -> void:
 	name = "PowerSystem"
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([plan.seed_value, "power"])
-	var cell_area := pow(AreaLayout.CELL_SIZE, 2.0)
-	var total := 0.0
 	for area in plan.areas:
 		if area["kind"] == "plant_room":
 			_add_units(area)
 			continue
-		var footprint: Rect2i = area["footprint"]
-		var floors: int = area["levels"] if area["kind"] == "stair_core" else 1
-		load[area["id"]] = maxf(1.0, roundf(footprint.get_area() * cell_area * floors * LOAD_DENSITY[area["kind"]]))
-		total += load[area["id"]]
+		load[area["id"]] = area_load(area)
 		closed[area["id"]] = false
 		_children[area["id"]] = []
-	unit_capacity = ceilf(total / units.size() / 10.0) * 10.0
 
 	for room in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room"):
 		feeder[room["id"]] = -1
@@ -82,8 +80,10 @@ func _init(building_plan: BuildingPlan) -> void:
 			placed.append(area)
 
 	# At the start: the control room and its chain are live, and the battery rooms closed; then
-	# breakers in a seeded order, each only where its feeder is live, until the load nears the
-	# supply. The storage set starts dark: powering it is something to work toward.
+	# breakers in a seeded order, each only where its feeder is live, until the load nears the first
+	# plant room's supply. The storage sets start dark: powering them is something to work toward.
+	# Every other plant room is stopped, so its districts stay dark.
+	var first := plan.plant_serving(plan.areas[0]["id"])
 	var id: int = plan.areas[0]["id"]
 	while id >= 0:
 		closed[id] = true
@@ -98,16 +98,22 @@ func _init(building_plan: BuildingPlan) -> void:
 		order[j] = swap
 	for pass_number in 3:
 		for next: int in order:
-			if load_now() >= START_LOAD * supply():
+			if load_now(first) >= START_LOAD * supply(first):
 				return
 			if not closed[next] and live(feeder[next]) and plan.areas[next]["kind"] != "storage_set":
 				_try_close(next)
 
 
+## An area's load while live, kW: its floor area (every storey, for a core) by its kind's density.
+static func area_load(area: Dictionary) -> float:
+	var floors: int = area["levels"] if area["kind"] == "stair_core" else 1
+	return maxf(1.0, roundf(area["footprint"].get_area() * pow(AreaLayout.CELL_SIZE, 2.0) * floors * LOAD_DENSITY[area["kind"]]))
+
+
 func _add_units(plant: Dictionary) -> void:
 	for prop in AreaLayout.for_area(plan, plant, plant["level"]).props:
 		if prop["kind"] == "generator":
-			units.append({"number": prop["number"], "state": "ON LINE" if prop["running"] else "STOPPED",
+			units.append({"number": prop["number"], "plant": plant["id"], "state": "ON LINE" if prop["running"] else "STOPPED",
 				"released": prop["running"], "stage": 0, "remaining": 0.0})
 
 
@@ -122,16 +128,18 @@ func has_breaker(id: int) -> bool:
 	return closed.has(id)
 
 
-func load_now() -> float:
+## The load drawn now from a plant room (by its id), or from every plant room.
+func load_now(plant := -1) -> float:
 	var sum := 0.0
 	for id: int in load:
-		if live(id):
+		if live(id) and (plant < 0 or plan.plant_serving(id) == plant):
 			sum += load[id]
 	return sum
 
 
-func supply() -> float:
-	return units.filter(func(u: Dictionary) -> bool: return u["state"] == "ON LINE").size() * unit_capacity
+## The supply of a plant room (by its id), or of every plant room.
+func supply(plant := -1) -> float:
+	return units.filter(func(u: Dictionary) -> bool: return u["state"] == "ON LINE" and (plant < 0 or u["plant"] == plant)).size() * unit_capacity
 
 
 ## Operates the area's breaker, as with E at its box. Opening always succeeds; closing is refused
@@ -146,7 +154,8 @@ func operate(id: int) -> bool:
 
 
 func _try_close(id: int) -> bool:
-	if not unlimited and load_now() + _load_brought_on(id) > supply():
+	var plant := plan.plant_serving(id)
+	if not unlimited and load_now(plant) + _load_brought_on(id) > supply(plant):
 		return false
 	closed[id] = true
 	return true
@@ -233,30 +242,35 @@ func _process(delta: float) -> void:
 			changed.emit()
 
 
-## Gives the power terminal its commands.
-func attach_terminal(terminal: Node) -> void:
+## Gives a plant room's power terminal its commands, answering for that plant room alone.
+func attach_terminal(terminal: Node, plant: int) -> void:
 	var interpreter: RefCounted = terminal.interpreter
-	interpreter.register("UNITS", func(_a: Array[String]) -> String: return _report_units(interpreter), "UNITS", "REPORT THE STATE OF EACH GENERATING UNIT")
-	interpreter.register("LOAD", func(_a: Array[String]) -> String: return _report_load(interpreter), "LOAD", "REPORT SUPPLY, LOAD AND THE LOAD OF EACH DISTRICT")
-	interpreter.register("START", func(a: Array[String]) -> String: return _start_command(a), "START UNIT", "START A STOPPED UNIT RELEASED FOR SERVICE")
-	interpreter.register("CIRCUITS", func(a: Array[String]) -> String: return _circuits_command(interpreter, a), "CIRCUITS [AREA]",
+	interpreter.register("UNITS", func(_a: Array[String]) -> String: return _report_units(interpreter, plant), "UNITS", "REPORT THE STATE OF EACH GENERATING UNIT")
+	interpreter.register("LOAD", func(_a: Array[String]) -> String: return _report_load(interpreter, plant), "LOAD", "REPORT SUPPLY, LOAD AND THE LOAD OF EACH DISTRICT")
+	interpreter.register("START", func(a: Array[String]) -> String: return _start_command(a, plant), "START UNIT", "START A STOPPED UNIT RELEASED FOR SERVICE")
+	interpreter.register("CIRCUITS", func(a: Array[String]) -> String: return _circuits_command(interpreter, a, plant), "CIRCUITS [AREA]",
 		"LIST EVERY CIRCUIT AND WHAT FEEDS IT, OR TRACE ONE AREA'S CHAIN")
 
 
-func _report_units(interpreter: RefCounted) -> String:
+func _report_units(interpreter: RefCounted, plant: int) -> String:
 	interpreter.say("UNIT  RATING    STATE")
 	for target in units:
-		interpreter.say("%-5d %-9s %s" % [target["number"], "%d KW" % unit_capacity, unit_state(target)])
+		if target["plant"] == plant:
+			interpreter.say("%-5d %-9s %s" % [target["number"], "%d KW" % unit_capacity, unit_state(target)])
 	return ""
 
 
-func _report_load(interpreter: RefCounted) -> String:
-	interpreter.say("SUPPLY   %6d KW" % supply())
-	interpreter.say("LOAD     %6d KW" % load_now())
-	interpreter.say("RESERVE  %6d KW" % (supply() - load_now()))
+func _rooms_of(plant: int) -> Array:
+	return plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room" and plan.plant_of_room.get(a["id"]) == plant)
+
+
+func _report_load(interpreter: RefCounted, plant: int) -> String:
+	interpreter.say("SUPPLY   %6d KW" % supply(plant))
+	interpreter.say("LOAD     %6d KW" % load_now(plant))
+	interpreter.say("RESERVE  %6d KW" % (supply(plant) - load_now(plant)))
 	interpreter.say("")
 	interpreter.say("DISTRICT               LOAD")
-	for room in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room"):
+	for room in _rooms_of(plant):
 		var sum := 0.0
 		for id: int in load:
 			if live(id) and _head(id) == room["id"]:
@@ -271,9 +285,12 @@ func _head(id: int) -> int:
 	return id
 
 
-func _start_command(arguments: Array[String]) -> String:
+func _start_command(arguments: Array[String], plant: int) -> String:
 	if arguments.size() != 1 or not arguments[0].is_valid_int():
 		return "SYNTAX: START UNIT"
+	var target := unit(arguments[0].to_int())
+	if not target.is_empty() and target["plant"] != plant:
+		return "UNIT %s IS IN %s." % [arguments[0], plan.areas[target["plant"]]["designation"]]
 	var error := start(arguments[0].to_int())
 	return error if error != "" else "UNIT %s STARTING. PRE-HEATING." % arguments[0]
 
@@ -292,13 +309,13 @@ func supplied(id: int) -> bool:
 
 ## What feeds an area, as its breaker box's plate names it.
 func feeder_name(id: int) -> String:
-	return "PLANT ROOM" if feeder[id] < 0 else plan.areas[feeder[id]]["designation"]
+	return plan.areas[plan.plant_serving(id)]["designation"] if feeder[id] < 0 else plan.areas[feeder[id]]["designation"]
 
 
-## The chains as an indented tree from each battery room, each area's state and the load it draws
+## The chains as an indented tree from each battery room the plant room serves, each area's state and the load it draws
 ## when live (shown whether or not it is, so the player can plan what to switch); or, given an
 ## area's designation, its chain from the battery room down to it.
-func _circuits_command(interpreter: RefCounted, arguments: Array[String]) -> String:
+func _circuits_command(interpreter: RefCounted, arguments: Array[String], plant: int) -> String:
 	if not arguments.is_empty():
 		var wanted := " ".join(arguments).to_upper()
 		var found := plan.areas.filter(func(a: Dictionary) -> bool: return a["designation"] == wanted and feeder.has(a["id"]))
@@ -309,12 +326,12 @@ func _circuits_command(interpreter: RefCounted, arguments: Array[String]) -> Str
 		while id >= 0:
 			chain.push_front(id)
 			id = feeder[id]
-		interpreter.say("PLANT ROOM")
+		interpreter.say(plan.areas[plan.plant_serving(chain[0])]["designation"])
 		for depth in chain.size():
 			interpreter.say(_circuit_line(chain[depth], depth + 1))
 		return ""
 	interpreter.say("CIRCUIT                     STATE        LOAD")
-	for room in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "battery_room"):
+	for room in _rooms_of(plant):
 		var stack: Array = [[room["id"], 0]]
 		while not stack.is_empty():
 			var entry: Array = stack.pop_back()

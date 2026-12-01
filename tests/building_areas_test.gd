@@ -56,8 +56,10 @@ func _verify_area(plan: BuildingPlan, area: Dictionary, level: int, label: Strin
 			_verify(per_hall[hall] >= 38, label + ": hall %d holds 38 to 40 storage terminals" % hall)
 	if area["kind"] == "plant_room":
 		var units := layout.props.filter(func(p: Dictionary) -> bool: return p["kind"] == "generator")
-		_verify(units.size() >= AreaLayout.PLANT_UNITS_MIN and units.size() <= AreaLayout.PLANT_UNITS_MAX, label + ": four to six generating sets")
-		_verify(units.filter(func(p: Dictionary) -> bool: return p["running"]).size() == AreaLayout.PLANT_UNITS_RUNNING, label + ": two sets running")
+		_verify(units.size() == AreaLayout.PLANT_UNITS, label + ": six generating sets")
+		var first: bool = plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "plant_room")[0] == area
+		_verify(units.filter(func(p: Dictionary) -> bool: return p["running"]).size() == (AreaLayout.PLANT_UNITS_RUNNING if first else 0),
+			label + ": two sets running in the first plant room, none in the others")
 		_verify(layout.props.any(func(p: Dictionary) -> bool: return p.get("designation") == "POWER TERMINAL"), label + ": power terminal placed")
 	if area["kind"] == "fire_suppression":
 		var valves := layout.props.filter(func(p: Dictionary) -> bool: return p["kind"] == "selector_valve")

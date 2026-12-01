@@ -62,6 +62,22 @@ var _interpreters := {}
 ## Index searches in progress (LOCATE).
 var _searches: Array[Dictionary] = []
 const SEARCH_BUDGET_MSEC := 4
+## The only files in the archive held as text, readable with TYPE: name -> lines. Each is planted on
+## one storage terminal chosen by the seed. Every other file is coded records.
+const TEXT_FILES := {
+	"RIB.KF.LOG": [
+		"KF: I'm home!",
+		"Rib: Yipeee >~<",
+		"KF: What're you up to rn :3",
+		"Rib: ahh nothing much actuallyyy",
+		"Rib: I was just working on my philosophy paper a bit agoo",
+		"Rib: might play games or something in a bit :0",
+		"KF: I have some free time, wanna play something together? :3c",
+		"Rib: I thought you'd never ask :3",
+		"Rib: Sure",
+		"KF: Hehehe",
+	],
+}
 ## Locks (design specification section 2.2): serial -> {"kind": "door", "doorway": index} or
 ## {"kind": "unit", "number": n}, with "released" once run at the base terminal. Every locked door
 ## and every generating unit has a serial on a plate; each locked door and stopped unit has a file,
@@ -110,6 +126,7 @@ func _init(building_plan: BuildingPlan, power_system: PowerSystem) -> void:
 				nearest = room
 		_serving[area["id"]] = nearest["id"]
 	_add_locks()
+	_add_text_files()
 	_add_packs()
 	_add_application_terminals()
 	# The first work order is waiting when the game begins; the rest arrive every ORDER_INTERVAL.
@@ -144,6 +161,17 @@ func _add_locks() -> void:
 			scrambled += char(48 + code) if code < 10 else char(55 + code)
 		var where: String = storage[rng.randi_range(0, storage.size() - 1)]
 		_planted.get_or_add(where, []).append(["%s.S%05d.ENC" % [scrambled, serial], rng.randi_range(KEY_SIZE.x, KEY_SIZE.y)])
+
+
+func _add_text_files() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([plan.seed_value, "text files"])
+	var storage := terminals.keys().filter(func(id: String) -> bool: return terminals[id]["storage"])
+	for file: String in TEXT_FILES:
+		var size := 0
+		for line: String in TEXT_FILES[file]:
+			size += line.length() + 1
+		_planted.get_or_add(storage[rng.randi_range(0, storage.size() - 1)], []).append([file, size])
 
 
 func _add_packs() -> void:
@@ -438,6 +466,8 @@ func attach_terminal(terminal: Node, identifier: String) -> void:
 		"MOVE A FILE BETWEEN TERMINALS OVER THE NETWORK")
 	interpreter.register("DELETE", func(a: Array[String]) -> String: return _delete_command(a, identifier), "DELETE FILE [TERMINAL]",
 		"DELETE A FILE FROM THIS OR ANOTHER TERMINAL")
+	interpreter.register("TYPE", func(a: Array[String]) -> String: return _type_command(say, a, identifier), "TYPE FILE",
+		"DISPLAY A TEXT FILE HELD ON THIS TERMINAL")
 	interpreter.register("TRANSFERS", func(_a: Array[String]) -> String: return _transfers_command(say), "TRANSFERS",
 		"LIST THE TRANSFERS IN PROGRESS")
 	var prefix := identifier.rstrip("0123456789")
@@ -541,6 +571,19 @@ func _delete_command(arguments: Array[String], here: String) -> String:
 	var target := arguments[1].to_upper() if arguments.size() == 2 else here
 	var error := delete(target, arguments[0].to_upper(), target == here)
 	return error if error != "" else "DELETED %s FROM %s." % [arguments[0].to_upper(), target]
+
+
+func _type_command(say: Callable, arguments: Array[String], here: String) -> String:
+	if arguments.size() != 1:
+		return "SYNTAX: TYPE FILE"
+	var file := arguments[0].to_upper()
+	if not names(here).has(file):
+		return "FILE NOT FOUND ON %s: %s." % [here, file]
+	if not TEXT_FILES.has(file):
+		return "FILE IS NOT IN DISPLAY CODE."
+	for line: String in TEXT_FILES[file]:
+		say.call(line)
+	return ""
 
 
 func _transfers_command(say: Callable) -> String:

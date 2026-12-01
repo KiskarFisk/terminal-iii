@@ -141,7 +141,8 @@ func _verify_seed(seed_value: int) -> void:
 			_settle(archive)
 		_verify(archive.steps_of(transmission, ordered) == order["steps"], label + ": %s marked %s" % [ordered, order["steps"]])
 	_verify(order["done"] and archive.completed_orders == 1, label + ": order complete and counted")
-	_verify(archive.orders.size() > 1, label + ": more orders arrived meanwhile (%d)" % archive.orders.size())
+	archive._process(Archive.ORDER_INTERVAL)
+	_verify(archive.orders.size() > 1, label + ": more orders arrive as time passes (%d)" % archive.orders.size())
 
 	# A full storage terminal refuses a file bigger than its free space.
 	var big := ""
@@ -183,6 +184,16 @@ func _verify_seed(seed_value: int) -> void:
 	_verify(archive._dir(collect, "S0004", []) == "" and listed.size() > 2, label + ": DIR at the terminal itself without the network")
 	_verify(archive._dir(collect, "BASE", ["S0004"]).begins_with("NO NETWORK TO S0004: " + plan.areas[room]["designation"]), label + ": the missing transmission room named")
 	_verify(archive._delete_command([archive.names("S0004")[0]], "S0004").begins_with("DELETED"), label + ": DELETE at the terminal itself without the network")
+
+	# Each text file is on exactly one storage terminal, and TYPE shows it there; other files are not text.
+	for text_file: String in Archive.TEXT_FILES:
+		var holders := archive.terminals.keys().filter(func(id: String) -> bool: return archive.names(id).has(text_file))
+		_verify(holders.size() == 1 and archive.terminals[holders[0]]["storage"], label + ": %s on one storage terminal" % text_file)
+		var typed: Array[String] = []
+		var show_line := func(text: String) -> void: typed.append(text)
+		_verify(archive._type_command(show_line, [text_file.to_lower()], holders[0]) == "" and typed == Archive.TEXT_FILES[text_file], label + ": TYPE shows %s" % text_file)
+		_verify(archive._type_command(show_line, [text_file], "BASE").begins_with("FILE NOT FOUND"), label + ": TYPE only where it is held")
+	_verify(archive._type_command(show, [archive.names("S0006")[0]], "S0006") == "FILE IS NOT IN DISPLAY CODE.", label + ": records are not text")
 	archive.free()
 	again.free()
 	power.free()
