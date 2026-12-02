@@ -24,6 +24,8 @@ extends Node
 ## --environmental enters AIR at the first sector's environmental terminal; --hot sets every area to 42 C.
 ## --frame stands before the first cable vault's frame, two blocks patched and a third in hand.
 ## --ledger-shelf stands before the index ledgers' shelf; --ledger also opens volume 1 at its second page.
+## --lockdown begins a lockdown of the area beyond the nearest door (--sealed: past its warning).
+## --gas floods the area stood in (--choking: the player near death).
 
 const SETTLE_FRAMES := 90
 ## Frames to wait with --command, for slow output to finish.
@@ -156,16 +158,28 @@ func _ready() -> void:
 		main.player.camera.rotation.x = 0.0
 		main.building.update_now()
 		if OS.get_cmdline_user_args().has("--powered"):
-			var id: int = storage["id"]
+			# Hall 1 and its chain (with --one-hall, hall 1 alone; otherwise every hall).
+			var id: int = PowerSystem.hall_circuit(storage["id"], 1)
 			while id >= 0:
 				main.building.power.closed[id] = true
 				id = main.building.power.feeder[id]
+			if not OS.get_cmdline_user_args().has("--one-hall"):
+				for circuit: int in main.building.power.closed:
+					if PowerSystem.area_of(circuit) == storage["id"]:
+						main.building.power.closed[circuit] = true
 			main.building.power.changed.emit()
 		if OS.get_cmdline_user_args().has("--label"):
 			# Close before the first terminal's desk label, looking down at it.
 			main.player.global_position = main.building.area_origin(storage, storage["level"]) + first + across * 1.0
 			main.player.rotation.y = atan2(across.x, across.z)
 			main.player.camera.rotation.x = -0.75
+		if OS.get_cmdline_user_args().has("--hall-breaker"):
+			# Before hall 1's breaker box, facing it.
+			var box: Dictionary = layout.storage_breakers[0]
+			var facing: Vector3 = box["outward"]
+			main.player.global_position = main.building.area_origin(storage, storage["level"]) + box["position"] - facing * 1.6
+			main.player.rotation.y = atan2(-facing.x, -facing.z)
+			main.player.camera.rotation.x = -0.1
 	if OS.get_cmdline_user_args().has("--plant") or OS.get_cmdline_user_args().has("--power-terminal"):
 		var plant: Dictionary = main.plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "plant_room")[0]
 		var layout := AreaLayout.for_area(main.plan, plant, plant["level"])
@@ -257,6 +271,24 @@ func _ready() -> void:
 			main.player.camera.rotation.x = 0.0
 			main.building.update_now()
 			break
+	if OS.get_cmdline_user_args().has("--lockdown"):
+		# A lockdown of the area beyond the nearest door: its lamp amber (with --sealed, past the
+		# warning, red).
+		var here: int = main.plan.area_at(main.player.global_position)
+		var nearest := -1
+		for index: int in main.building.doors:
+			if nearest < 0 or main.building.doors[index].global_position.distance_to(main.player.global_position) < main.building.doors[nearest].global_position.distance_to(main.player.global_position):
+				nearest = index
+		var doorway: Dictionary = main.plan.doorways[nearest]
+		main.building.storyteller.begin({"kind": "lockdown", "target": doorway["b"] if doorway["a"] == here else doorway["a"]})
+		if OS.get_cmdline_user_args().has("--sealed"):
+			main.building.storyteller.step(Storyteller.KINDS["lockdown"]["warning"] + 0.5)
+	if OS.get_cmdline_user_args().has("--gas"):
+		# The area stood in flooded with gas: beacons and haze (with --choking, the player near death).
+		main.building.climate.gas[main.plan.area_at(main.player.global_position)] = 1.0
+		main.building._show_climate()
+		if OS.get_cmdline_user_args().has("--choking"):
+			main.breathing.exposure = 26.0
 	if OS.get_cmdline_user_args().has("--hot"):
 		# Every area at 42 C, for the heat shimmer.
 		for id: int in main.building.climate.temperature:
@@ -308,6 +340,10 @@ func _ready() -> void:
 		while id >= 0:
 			main.building.power.closed[id] = true
 			id = main.building.power.feeder[id]
+		# Every hall of the set.
+		for circuit: int in main.building.power.closed:
+			if PowerSystem.area_of(circuit) == storage["id"]:
+				main.building.power.closed[circuit] = true
 		main.building.power.changed.emit()
 		var layout := AreaLayout.for_area(main.plan, storage, storage["level"])
 		var first: Dictionary = layout.storage_terminals[0]

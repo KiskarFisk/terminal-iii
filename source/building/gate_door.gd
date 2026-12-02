@@ -39,6 +39,12 @@ var _leaves: Array[AnimatableBody3D] = []
 var _lamp := StandardMaterial3D.new()
 var _motor := AudioStreamPlayer3D.new()
 var _clunk := AudioStreamPlayer3D.new()
+## A sector lockdown (design specification section 2.4): "", "WARNING" (klaxon, amber lamp
+## flashing) or "SEALED" (the door shuts and will not be worked). The klaxon is given by the builder.
+var lockdown := ""
+var klaxon_stream: AudioStream
+var _klaxon := AudioStreamPlayer3D.new()
+var _flash := 0.0
 
 
 func _ready() -> void:
@@ -47,7 +53,7 @@ func _ready() -> void:
 		var width := OPENING_WIDTH * 0.5 + OVERRUN
 		leaf.add_child(_box(Vector3(width, OPENING_HEIGHT, LEAF_THICKNESS), STEEL))
 		# Unseen, a larger shadow caster running into the walls, floor and lintel (as SlidingDoor's).
-		leaf.add_child(SlidingDoor.shadow_caster(Vector3(width, OPENING_HEIGHT, LEAF_THICKNESS) + SlidingDoor.SHADOW_MARGIN))
+		leaf.add_child(SlidingDoor.shadow_caster(Vector3(width, OPENING_HEIGHT, LEAF_THICKNESS)))
 		# A hazard band across each face, at hip height.
 		for face in [-1.0, 1.0]:
 			var band := _box(Vector3(width, 0.25, 0.01), AreaLayout.HAZARD_YELLOW)
@@ -87,6 +93,22 @@ func _ready() -> void:
 	_clunk.volume_db = 4.0
 	_clunk.unit_size = 6.0
 	add_child(_clunk)
+	_klaxon.stream = klaxon_stream
+	_klaxon.unit_size = 8.0
+	_klaxon.position.y = OPENING_HEIGHT + 0.5
+	add_child(_klaxon)
+	_show_lamp()
+
+
+## A lockdown's state at this gate: the klaxon through the warning; sealed, the door shuts.
+func set_lockdown(state: String) -> void:
+	if state == lockdown:
+		return
+	lockdown = state
+	if state == "WARNING" and klaxon_stream != null:
+		_klaxon.play()
+	else:
+		_klaxon.stop()
 	_show_lamp()
 
 
@@ -119,7 +141,7 @@ func _add_panel(face: float) -> void:
 func press() -> void:
 	if _motion != 0:
 		return
-	if locked:
+	if locked or lockdown == "SEALED":
 		_clunk.play()
 		return
 	_motion = 1 if opening < 0.5 else -1
@@ -137,6 +159,14 @@ func is_open() -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	if lockdown == "WARNING":
+		_flash += delta
+		_show_lamp()
+	# Sealed, an open door shuts (opening again rather than close on the player, then trying again).
+	if lockdown == "SEALED" and _motion == 0 and opening > 0.0:
+		_motion = -1
+		_motor.play()
+		_show_lamp()
 	if _motion == 0:
 		return
 	if _motion < 0 and _player_in_opening():
@@ -177,6 +207,7 @@ static func _box(size: Vector3, colour: Color) -> MeshInstance3D:
 
 ## Red while locked, amber while moving, green while it can be worked.
 func _show_lamp() -> void:
-	var colour := LAMP_LOCKED if locked else (LAMP_MOVING if _motion != 0 else LAMP_READY)
+	var colour := LAMP_LOCKED if locked or lockdown == "SEALED" else (LAMP_MOVING if _motion != 0 or lockdown == "WARNING" else LAMP_READY)
 	_lamp.albedo_color = colour
 	_lamp.emission = colour
+	_lamp.emission_energy_multiplier = 0.0 if lockdown == "WARNING" and fmod(_flash, 0.8) >= 0.4 else 3.0

@@ -38,6 +38,10 @@ const RUN_UP := [["PRE-HEATING", 5400.0], ["RUNNING UP", 1200.0], ["SYNCHRONISIN
 
 ## Circuits of a stair core's levels are numbered from here (circuit()).
 const LEVEL_CIRCUITS := 1000000
+## Circuits of a storage set's halls are numbered from here (hall_circuit()).
+const HALL_CIRCUITS := 2000000
+## Share of a storage set's load drawn by its halls, the rest by its junctions and corridors.
+const HALL_SHARE := 0.85
 
 var plan: BuildingPlan
 ## Circuit -> kW drawn while live.
@@ -126,12 +130,62 @@ func _init(building_plan: BuildingPlan) -> void:
 		var swap: int = order[i]
 		order[i] = order[j]
 		order[j] = swap
+	_close_at_start(order, first)
+	_add_halls()
+
+
+func _close_at_start(order: Array, first: int) -> void:
 	for pass_number in 3:
 		for next: int in order:
 			if load_now(first) >= START_LOAD * supply(first):
 				return
 			if not closed[next] and live(feeder[next]) and plan.areas[area_of(next)]["kind"] != "storage_set":
 				_try_close(next)
+
+
+## Each hall of a storage set on a circuit of its own, fed through the set's circuit (which keeps the
+## junctions and corridors): HALL_SHARE of the set's load shared among the halls. Added after the
+## start, which leaves the storage sets dark.
+func _add_halls() -> void:
+	for area in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "storage_set"):
+		var id: int = area["id"]
+		var count := hall_count(area)
+		var whole: float = load[id]
+		load[id] = maxf(1.0, roundf(whole * (1.0 - HALL_SHARE)))
+		for hall in range(1, count + 1):
+			var circuit_number := hall_circuit(id, hall)
+			load[circuit_number] = maxf(1.0, roundf(whole * HALL_SHARE / count))
+			closed[circuit_number] = false
+			feeder[circuit_number] = id
+			_children[circuit_number] = []
+			_children[id].append(circuit_number)
+
+
+## The number of halls in a storage set.
+func hall_count(area: Dictionary) -> int:
+	var halls := {}
+	for terminal in AreaLayout.for_area(plan, area, area["level"]).storage_terminals:
+		halls[terminal["hall"]] = true
+	return halls.size()
+
+
+## The circuit of a hall of a storage set.
+static func hall_circuit(id: int, hall: int) -> int:
+	return HALL_CIRCUITS + id * 16 + hall
+
+
+## The circuit a terminal is on: its hall's, for a storage terminal; otherwise its area's.
+static func terminal_circuit(entry: Dictionary) -> int:
+	return hall_circuit(entry["area"], entry["hall"]) if entry.has("hall") else entry["area"]
+
+
+## The load an area draws now, kW: every live circuit of it.
+func drawn(id: int) -> float:
+	var sum := 0.0
+	for circuit_number: int in load:
+		if area_of(circuit_number) == id and live(circuit_number):
+			sum += load[circuit_number]
+	return sum
 
 
 ## Live from the start: the control room, and the first sector's climate plant, which cools it.
@@ -159,15 +213,19 @@ func circuit(id: int, level: int) -> int:
 
 ## The area a circuit is in.
 static func area_of(circuit_number: int) -> int:
+	if circuit_number >= HALL_CIRCUITS:
+		return (circuit_number - HALL_CIRCUITS) / 16
 	return (circuit_number - LEVEL_CIRCUITS) / 16 if circuit_number >= LEVEL_CIRCUITS else circuit_number
 
 
 ## A circuit's name, as CIRCUITS and the FED FROM plates give it: the area, and for a core's level,
-## the level.
+## the level, for a storage set's hall, the hall.
 func designation(circuit_number: int) -> String:
 	var name_of: String = plan.areas[area_of(circuit_number)]["designation"]
 	if circuit_number < LEVEL_CIRCUITS:
 		return name_of
+	if circuit_number >= HALL_CIRCUITS:
+		return "%s HALL %d" % [name_of, (circuit_number - HALL_CIRCUITS) % 16]
 	return "%s LEVEL %d" % [name_of, (circuit_number - LEVEL_CIRCUITS) % 16 + BuildingPlan.PLANT_LEVEL]
 
 

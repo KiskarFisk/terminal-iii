@@ -16,8 +16,12 @@ const MOTION_SECONDS := 0.9
 ## The door stays open at least this long, then closes when the player is this far from it.
 const HOLD_SECONDS := 2.0
 const CLEARANCE := 1.4
-## How far a door's unseen shadow caster reaches past it, each way, in width, height and thickness.
-const SHADOW_MARGIN := Vector3(0.3, 0.3, 0.15)
+## How far a door's unseen shadow caster reaches past it in width and height (into the walls, floor
+## and lintel), and how much thinner it is: it lies inside the panel, so it never shadows the panel's
+## own faces (thicker, it enclosed them and turned the door black in the hand lamp).
+const SHADOW_MARGIN := Vector3(0.3, 0.3, -0.03)
+## How much thicker than the panel the frame of its shadow caster is, round its edges.
+const FRAME_DEPTH := 0.15
 ## Distance from the door to the wall face on either side: each area keeps its own wall, a cell thick.
 const WALL_FACE := 1.25
 
@@ -36,6 +40,12 @@ var wall_face := WALL_FACE
 ## red while it is held shut.
 var interlock := Callable()
 var _held := false
+## Lockdown (design specification section 2.4): "" none, "WARNING" (klaxon, amber lamp flashing),
+## "SEALED" (shut and locked, red lamp). The klaxon's sound is given by the building.
+var lockdown := ""
+var klaxon_stream: AudioStream
+var _klaxon: AudioStreamPlayer3D
+var _flash := 0.0
 
 var _panel := StaticBody3D.new()
 var _open := false
@@ -55,7 +65,7 @@ func _ready() -> void:
 	_panel.add_child(instance)
 	# Unseen, a larger and thicker block casting the panel's shadow, running into the walls, floor and
 	# lintel: the panel's own edges are too thin to stop light slipping round them.
-	_panel.add_child(shadow_caster(PANEL_SIZE + SHADOW_MARGIN))
+	_panel.add_child(shadow_caster(PANEL_SIZE))
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = PANEL_SIZE
@@ -72,26 +82,26 @@ func _ready() -> void:
 		sign.position = Vector3(-face * 1.05, 1.6, face * (wall_face + 0.035))
 		sign.rotation.y = 0.0 if face > 0.0 else PI
 		add_child(sign)
-	if serial > 0 or interlock.is_valid():
-		# Above the doorway on the wall face either side: a lamp, red while locked (or held shut by
-		# its interlock) and green once released, and for a lock a plate with its serial.
-		# ponytail: the lamp is on no area's circuit yet.
-		for face in [-1.0, 1.0]:
-			var lamp_mesh := BoxMesh.new()
-			lamp_mesh.size = Vector3(0.12, 0.06, 0.02)
-			lamp_mesh.material = _lamp_material
-			var lamp := MeshInstance3D.new()
-			lamp.mesh = lamp_mesh
-			lamp.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-			lamp.position = Vector3(0.3, OPENING_HEIGHT + 0.12, face * (wall_face + 0.035))
-			add_child(lamp)
-			if serial == 0:
-				continue
-			var plate := Sign.make("SERIAL %05d" % serial, 0.06, Color(0.92, 0.9, 0.85), Color(0.12, 0.12, 0.12))
-			plate.position = Vector3(-0.12, OPENING_HEIGHT + 0.12, face * (wall_face + 0.035))
-			plate.rotation.y = 0.0 if face > 0.0 else PI
-			add_child(plate)
-		_show_lamp()
+	# Above the doorway on the wall face either side: a lamp, red while locked (or held shut by its
+	# interlock or a lockdown), green once released, amber before a lockdown, and dark on a door
+	# never locked; for a lock, a plate with its serial.
+	# ponytail: the lamp is on no area's circuit yet.
+	for face in [-1.0, 1.0]:
+		var lamp_mesh := BoxMesh.new()
+		lamp_mesh.size = Vector3(0.12, 0.06, 0.02)
+		lamp_mesh.material = _lamp_material
+		var lamp := MeshInstance3D.new()
+		lamp.mesh = lamp_mesh
+		lamp.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		lamp.position = Vector3(0.3, OPENING_HEIGHT + 0.12, face * (wall_face + 0.035))
+		add_child(lamp)
+		if serial == 0:
+			continue
+		var plate := Sign.make("SERIAL %05d" % serial, 0.06, Color(0.92, 0.9, 0.85), Color(0.12, 0.12, 0.12))
+		plate.position = Vector3(-0.12, OPENING_HEIGHT + 0.12, face * (wall_face + 0.035))
+		plate.rotation.y = 0.0 if face > 0.0 else PI
+		add_child(plate)
+	_show_lamp()
 
 
 ## The lock's file was run at the base terminal: the door opens from now on.
@@ -101,15 +111,38 @@ func unlock() -> void:
 
 
 func _show_lamp() -> void:
-	var colour := Color(0.9, 0.1, 0.05) if locked or _held else Color(0.1, 0.9, 0.2)
-	_lamp_material.albedo_color = colour
-	_lamp_material.emission_enabled = true
+	var colour := Color(0.1, 0.9, 0.2)
+	if lockdown == "WARNING":
+		colour = Color(0.95, 0.6, 0.05)
+	elif locked or _held or lockdown == "SEALED":
+		colour = Color(0.9, 0.1, 0.05)
+	var lit := lockdown != "" or locked or _held or serial > 0 or interlock.is_valid()
+	_lamp_material.albedo_color = colour if lit else Color(0.15, 0.14, 0.13)
+	_lamp_material.emission_enabled = lit
 	_lamp_material.emission = colour
-	_lamp_material.emission_energy_multiplier = 3.0
+	_lamp_material.emission_energy_multiplier = 0.0 if lockdown == "WARNING" and fmod(_flash, 0.8) >= 0.4 else 3.0
+
+
+## A lockdown's state at this door ("", "WARNING", "SEALED"): the klaxon sounds through the warning.
+func set_lockdown(state: String) -> void:
+	if state == lockdown:
+		return
+	lockdown = state
+	if state == "WARNING" and klaxon_stream != null:
+		if _klaxon == null:
+			_klaxon = AudioStreamPlayer3D.new()
+			_klaxon.stream = klaxon_stream
+			_klaxon.unit_size = 5.0
+			_klaxon.position.y = OPENING_HEIGHT + 0.3
+			add_child(_klaxon)
+		_klaxon.play()
+	elif _klaxon != null:
+		_klaxon.stop()
+	_show_lamp()
 
 
 func use() -> void:
-	if locked or _open or _held:
+	if locked or _open or _held or lockdown == "SEALED":
 		return
 	_open = true
 	_opened_at = Time.get_ticks_msec() / 1000.0
@@ -121,7 +154,10 @@ func is_open() -> bool:
 	return _open or _panel.position.x > 0.01
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if lockdown == "WARNING":
+		_flash += delta
+		_show_lamp()
 	if interlock.is_valid():
 		var other: Variant = interlock.call()
 		var held: bool = is_instance_valid(other) and other.is_open()
@@ -143,11 +179,27 @@ func _slide(offset: float) -> void:
 	_motion.tween_property(_panel, "position:x", offset, MOTION_SECONDS)
 
 
-## A box seen by the lights only: it casts a shadow and is never drawn.
-static func shadow_caster(size: Vector3) -> MeshInstance3D:
+## Seen by the lights only, the shadow of a panel of the given size: a slab inside the panel, reaching
+## SHADOW_MARGIN past its edges, and round those edges a frame thicker than the panel, hidden in the
+## walls, floor and lintel, so light cannot slip round the edges. Nothing of it encloses the panel's
+## faces, which would shadow the panel itself.
+static func shadow_caster(size: Vector3) -> Node3D:
+	var caster := Node3D.new()
+	var reach := Vector2(SHADOW_MARGIN.x, SHADOW_MARGIN.y)
+	caster.add_child(_caster_box(Vector3(size.x + reach.x, size.y + reach.y, size.z + SHADOW_MARGIN.z), Vector3.ZERO))
+	var thick := size.z + FRAME_DEPTH
+	var across := reach * 0.5
+	for side in [-1.0, 1.0]:
+		caster.add_child(_caster_box(Vector3(across.x, size.y + reach.y, thick), Vector3(side * (size.x * 0.5 + across.x * 0.5), 0.0, 0.0)))
+		caster.add_child(_caster_box(Vector3(size.x + reach.x, across.y, thick), Vector3(0.0, side * (size.y * 0.5 + across.y * 0.5), 0.0)))
+	return caster
+
+
+static func _caster_box(size: Vector3, at: Vector3) -> MeshInstance3D:
 	var mesh := BoxMesh.new()
 	mesh.size = size
-	var caster := MeshInstance3D.new()
-	caster.mesh = mesh
-	caster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-	return caster
+	var box := MeshInstance3D.new()
+	box.mesh = mesh
+	box.position = at
+	box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	return box

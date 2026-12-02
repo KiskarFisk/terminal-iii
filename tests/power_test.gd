@@ -124,6 +124,45 @@ func _verify_seed(seed_value: int) -> void:
 	fresh.unlimited = true
 	_verify(fresh.operate(fed) and fresh.live(fed), label + ": free power closes and lights any area")
 	fresh.free()
+
+	# Started from nothing: with every breaker open but the chains of the control room and the first
+	# climate plant, each storage set of the first sector can have its junctions and any one hall on,
+	# so a unit's release key can be read. Each hall is on its own circuit, fed through the set's.
+	var start := PowerSystem.new(plan)
+	var kept := {}
+	for area in plan.areas.filter(start._live_at_start):
+		var id: int = area["id"]
+		while id >= 0:
+			kept[id] = true
+			id = start.feeder[id]
+	for circuit: int in start.closed:
+		start.closed[circuit] = kept.has(circuit)
+	for area in plan.areas.filter(func(a: Dictionary) -> bool: return a["kind"] == "storage_set"):
+		var id: int = area["id"]
+		var halls := start.hall_count(area)
+		_verify(halls >= BuildingPlan.FEWEST_HALLS, label + ": %s has %d halls" % [area["designation"], halls])
+		for hall in range(1, halls + 1):
+			var circuit := PowerSystem.hall_circuit(id, hall)
+			_verify(start.feeder[circuit] == id and PowerSystem.area_of(circuit) == id, label + ": %s hall %d fed through the set" % [area["designation"], hall])
+		if area["sector"] != 0:
+			continue
+		# The set's own breaker closes the junctions: its halls stay dark until their own close.
+		var chain: Array[int] = []
+		var link: int = start.feeder[id]
+		while link >= 0 and not kept.has(link):
+			chain.push_front(link)
+			link = start.feeder[link]
+		for next in chain + [id]:
+			_verify(start.operate(next), label + ": from nothing, %s closes" % start.designation(next))
+		_verify(not start.live(PowerSystem.hall_circuit(id, 1)), label + ": the halls of %s dark until their breakers close" % area["designation"])
+		var largest := 1
+		for hall in range(1, halls + 1):
+			if start.load[PowerSystem.hall_circuit(id, hall)] > start.load[PowerSystem.hall_circuit(id, largest)]:
+				largest = hall
+		_verify(start.operate(PowerSystem.hall_circuit(id, largest)), label + ": from nothing, a hall of %s can be powered" % area["designation"])
+		for next in [PowerSystem.hall_circuit(id, largest), id] + chain.duplicate():
+			start.closed[next] = false
+	start.free()
 	power.free()
 
 

@@ -1317,6 +1317,9 @@ const STORAGE_FIXTURE_SPACING := 5
 ## Each storage terminal: { "position": Vector3, "yaw": float (its screen faces local +Z),
 ## "number": int, "hall": int }.
 var storage_terminals: Array[Dictionary] = []
+## Each hall's breaker box, on its own circuit: { "hall": int, "position": Vector3 (on the wall face,
+## floor height), "outward": Vector3 (into the wall) }. Fixtures of a hall carry "section": its number.
+var storage_breakers: Array[Dictionary] = []
 ## Added to every storage terminal number of the set: a thousand for each set before it, so the
 ## second set's terminals are 1001 on.
 var storage_number_base := 0
@@ -1396,7 +1399,10 @@ func _carve_storage_set() -> void:
 				open_block.call(end, aisle_start, 1, STORAGE_AISLE)
 			var middle := (side_start + STORAGE_HALL_WIDTH * 0.5) * s
 			for along in range(hall_start + 2, hall_start + STORAGE_HALL_LENGTH, STORAGE_FIXTURE_SPACING):
-				fixtures.append({"position": to_point.call((along + 0.5) * s, middle), "energy": 1.0})
+				fixtures.append({"position": to_point.call((along + 0.5) * s, middle), "energy": 1.0, "section": hall})
+			# The hall's breaker box, on the wall beside the aisle at its first end, opposite its sign.
+			var box_face: Vector3 = to_point.call(hall_start * s, (side_start + STORAGE_HALL_WIDTH - 1) * s)
+			storage_breakers.append({"hall": hall, "position": box_face, "outward": -along_direction})
 
 			# Now and then a terminal or two is missing: the only landmarks in the halls.
 			var missing := {}
@@ -1951,7 +1957,7 @@ func _furnish_climate_plant(frame: Dictionary) -> void:
 			across += CHILLER_PITCH
 
 	# The environmental terminal, in the booth against a wall with no doorway before it.
-	var lines := ["GAS DETECTION", "ALL AREAS NORMAL: CO2 0.04 PERCENT", "", "PURGE", "NONE IN PROGRESS", "",
+	var lines := ["GAS REPORTS THE DETECTORS, PURGE CLEARS AN AREA OF GAS.",
 		"AIR REPORTS THE AIR HANDLING UNITS, TEMPERATURES EACH AREA.", "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""]
 	var booth_middle := (CLIMATE_BOOTH.y * 0.5 + 1.0) * s
 	for place in [[point.call(s + 0.45, booth_middle), direction.call(1.0, 0.0)],

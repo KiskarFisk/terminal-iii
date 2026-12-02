@@ -21,6 +21,7 @@ var inventory: Inventory
 var notepad: Notepad
 var ledger: LedgerView
 var heat_shimmer: HeatShimmer
+var breathing: Breathing
 ## Whether this run keeps the saved session: only as the main scene, never in a test.
 var persistent := false
 
@@ -49,6 +50,7 @@ func _ready() -> void:
 		building.power.from_save(saved["power"])
 		building.archive.from_save(saved["archive"])
 		building.climate.from_save(saved.get("climate", {}))
+		building.storyteller.from_save(saved.get("storyteller", {}))
 	player.position = building.area_origin(control, 0) + control_layout.player_position
 	player.rotation.y = control_layout.player_yaw
 	add_child(player)
@@ -66,9 +68,13 @@ func _ready() -> void:
 	development_console.building_seed = building_seed
 	development_console.environment = environment
 	development_console.power = building.power
+	development_console.storyteller = building.storyteller
 	add_child(development_console)
 	heat_shimmer = HeatShimmer.new()
 	add_child(heat_shimmer)
+	breathing = Breathing.new()
+	breathing.died.connect(_on_died)
+	add_child(breathing)
 	ledger = LedgerView.new()
 	ledger.player = player
 	ledger.archive = building.archive
@@ -106,10 +112,26 @@ func _resume(saved: Dictionary) -> void:
 	building.update_now()
 
 
-## The heat where the player stands, shown as a shimmer.
-func _process(_delta: float) -> void:
+## The heat where the player stands, shown as a shimmer; the gas, breathed.
+func _process(delta: float) -> void:
 	if heat_shimmer != null:
 		heat_shimmer.show_temperature(building.climate.temperature_at(player.global_position))
+	if breathing != null and not player.noclip:
+		breathing.breathe(building.climate.gas_at(player.global_position), delta)
+
+
+## Death (design specification section 2.4): what the player carried is left where they fell, and
+## they wake in the control room. The building carries on as it was.
+func _on_died() -> void:
+	building.drop_carried(player.global_position)
+	if notepad.is_up:
+		notepad.set_up(false)
+	if ledger.is_up:
+		ledger.close()
+	var control: Dictionary = plan.areas[0]
+	var layout := AreaLayout.for_area(plan, control, 0)
+	player.respawn(building.area_origin(control, 0) + layout.player_position, layout.player_yaw)
+	building.update_now()
 
 
 ## Writes the session: the seed and what has changed since the building was generated.
@@ -121,7 +143,7 @@ func save() -> void:
 		"power": building.power.to_save(), "archive": building.archive.to_save(),
 		"lifts": building.lifts.map(func(lift: Lift) -> float: return lift.to_save()),
 		"notes": notepad.to_save(),
-		"climate": building.climate.to_save()})
+		"climate": building.climate.to_save(), "storyteller": building.storyteller.to_save()})
 
 
 func _notification(what: int) -> void:

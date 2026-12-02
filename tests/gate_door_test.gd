@@ -39,6 +39,19 @@ func _init() -> void:
 	gate.press()
 	_run(gate, 1.0)
 	_verify(gate.opening > 0.0, "once released it opens")
+
+	# A sector lockdown: sealed, the open gate shuts and will not be worked.
+	_run(gate, GateDoor.MOTION_SECONDS)
+	gate.set_lockdown("SEALED")
+	_run(gate, GateDoor.MOTION_SECONDS + 0.5)
+	_verify(gate.opening == 0.0, "sealed, the gate shuts")
+	gate.press()
+	_run(gate, 1.0)
+	_verify(gate.opening == 0.0, "sealed, it will not open")
+	gate.set_lockdown("")
+	gate.press()
+	_run(gate, 1.0)
+	_verify(gate.opening > 0.0, "the lockdown over, it opens")
 	print("GATE DOOR TEST: %s" % ("PASSED" if failures == 0 else "FAILED (%d)" % failures))
 	quit(failures)
 

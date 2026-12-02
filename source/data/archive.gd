@@ -383,6 +383,12 @@ func _working(area: int) -> bool:
 	return power.live(area) and not _overheated(area)
 
 
+## Whether a terminal works: its circuit (a storage terminal's hall's) live, and its area not shut
+## down by heat.
+func _terminal_working(identifier: String) -> bool:
+	return power.live(PowerSystem.terminal_circuit(terminals[identifier])) and not _overheated(terminals[identifier]["area"])
+
+
 ## Whether the network reaches a terminal: its area and the transmission room serving it are live.
 func reachable(identifier: String) -> bool:
 	return unreachable(identifier) == ""
@@ -395,7 +401,7 @@ func unreachable(identifier: String) -> String:
 	if is_pack(identifier):
 		return "PACK %s NOT MOUNTED." % identifier if host(identifier) == "" else unreachable(host(identifier))
 	var area: int = terminals[identifier]["area"]
-	if not power.live(area):
+	if not power.live(PowerSystem.terminal_circuit(terminals[identifier])):
 		return "TERMINAL %s NOT RESPONDING." % identifier
 	if _overheated(area):
 		return "TERMINAL %s SHUT DOWN: OVERHEATED." % identifier
@@ -429,7 +435,7 @@ func start_transfer(file: String, from: String, to: String, move: bool) -> Strin
 		var error := unreachable(identifier)
 		if local and is_pack(identifier):
 			continue
-		if local and not _working(terminals[identifier]["area"]):
+		if local and not _terminal_working(identifier):
 			return "TERMINAL %s NOT RESPONDING." % identifier
 		if not local and error != "":
 			return error
@@ -460,7 +466,7 @@ func _transfer_refused(file: String, from: String, to: String, size: int) -> Str
 func line_fault(a: String, b: String) -> String:
 	for identifier in [a, b]:
 		var area: int = terminals[identifier]["area"]
-		if not power.live(area):
+		if not power.live(PowerSystem.terminal_circuit(terminals[identifier])):
 			return "TERMINAL %s NOT RESPONDING." % identifier
 		if _overheated(area):
 			return "TERMINAL %s SHUT DOWN: OVERHEATED." % identifier
@@ -484,7 +490,7 @@ func _connected(transfer: Dictionary) -> bool:
 		return lines.connected(transfer["from"], transfer["to"]) and line_fault(transfer["from"], transfer["to"]) == ""
 	if transfer["local"]:
 		var at: String = transfer["host"]
-		return _working(terminals[at]["area"]) and host(transfer["from"]) == at and host(transfer["to"]) == at
+		return _terminal_working(at) and host(transfer["from"]) == at and host(transfer["to"]) == at
 	return reachable(transfer["from"]) and reachable(transfer["to"])
 
 
@@ -555,6 +561,14 @@ func pick_up(pack: String) -> bool:
 		return false
 	packs[pack]["location"] = "CARRIED"
 	return true
+
+
+## Lays a carried pack down where the player fell (design specification section 2.4): it lies there,
+## in that area on that level, to be picked up again.
+func drop(pack: String, area: int, level: int, position: Vector3) -> void:
+	packs[pack].merge({"area": area, "level": level, "position": position, "location": "HOME"}, true)
+	if inventory != null:
+		inventory.remove(pack)
 
 
 ## Deletes a file: over the network, or (local) at the terminal itself, which needs only its own power.
@@ -1040,11 +1054,14 @@ func to_save() -> Dictionary:
 		changed[identifier] = _contents[identifier]
 	var released := locks.keys().filter(func(serial: int) -> bool: return locks[serial]["released"])
 	var where := {}
+	var dropped := {}
 	for pack: String in packs:
 		where[pack] = packs[pack]["location"]
+		if packs[pack].has("level"):
+			dropped[pack] = [packs[pack]["area"], packs[pack]["level"], packs[pack]["position"]]
 	return {"files": changed, "transfers": transfers.duplicate(true), "transfer_count": _transfer_count,
 		"play_time": play_time, "orders": orders.duplicate(true), "completed": completed_orders, "next_order": _next_order,
-		"transmitted": transmitted.duplicate(true), "released": released, "packs": where,
+		"transmitted": transmitted.duplicate(true), "released": released, "packs": where, "dropped": dropped,
 		"inventory": inventory.items.duplicate() if inventory != null else [], "jumpers": lines.to_save()}
 
 
@@ -1068,6 +1085,10 @@ func from_save(data: Dictionary) -> void:
 	for pack: String in data["packs"]:
 		if packs.has(pack):
 			packs[pack]["location"] = data["packs"][pack]
+	for pack: String in data.get("dropped", {}):
+		if packs.has(pack):
+			var at: Array = data["dropped"][pack]
+			packs[pack].merge({"area": at[0], "level": at[1], "position": at[2]}, true)
 	if inventory != null:
 		for item: String in data["inventory"]:
 			if item != "":

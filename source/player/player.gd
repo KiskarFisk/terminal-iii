@@ -167,6 +167,19 @@ func enter_terminal(target: Terminal) -> void:
 	_tween_camera(target.view_transform())
 
 
+## Wakes the player at the given place and facing (after a death): away from any terminal, standing.
+func respawn(at: Vector3, yaw: float) -> void:
+	if _transition != null:
+		_transition.kill()
+	terminal = null
+	camera.top_level = false
+	velocity = Vector3.ZERO
+	_height = STANDING_HEIGHT
+	global_position = at
+	rotation.y = yaw
+	camera.transform = Transform3D(Basis(), _eye_position())
+
+
 func leave_terminal() -> void:
 	var eye := global_transform * Transform3D(Basis(Vector3.RIGHT, camera.rotation.x), _eye_position())
 	terminal = null

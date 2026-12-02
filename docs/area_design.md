@@ -116,6 +116,7 @@ Each end of a hall opens into a four-way junction. Straight ahead lies the next 
 | Halls per set | Varies by seed: three or four columns, two or three rows (6 to 12 halls) |
 | Connection to the building | Through the ends of the junctions at the edge of the set; on the long walls a doorway opens only there |
 | Side corridors | Just long enough to give the next hall room |
+| Power | Each hall is a circuit of its own, with its own breaker box on the wall beside the aisle at its first end, across the aisle from its HALL sign; it is fed through the set's own circuit, which keeps the junctions and corridors and has its box beside the set's first doorway. The halls share 85 % of the set's load equally (about 80–170 kW each), the junctions the rest. A hall's lights, dim screens and storage terminals work only while its circuit is live, so a set too large for the supply is powered one hall at a time. CIRCUITS names a hall `STORAGE SET A1 HALL 3` |
 
 The regularity is deliberate: the player is lost not because the geometry is complicated but because every hall looks the same, so remembering which terminal holds what is the challenge. For the same reason, the base terminal's location hints matter more here; exact designations (hall and terminal number) suit this layout (design specification §4.2).
 
@@ -410,7 +411,7 @@ Decided and built 2026-12-01.
 | The player | Never harmed by heat. The one effect: a faint heat shimmer over the view in a hot area, strongest near the equipment making the heat |
 | Means | Power the climate plant (its breaker, or the chain feeding it); start units and chillers at the environmental terminal; shed heat by switching hot areas off. The choice it makes: keep the work running, or keep the equipment safe |
 | Shown | The environmental terminal lists every area's temperature and each unit's state; every breaker box carries a small dial thermometer for its area; the fans fall silent when a unit stops |
-| Faults | For now a unit stops only when its supply does. Faults (a unit or chiller tripping by itself) come with the storyteller (design specification §2.5) |
+| Faults | An air handling unit may also trip by itself, as a climate fault caused by the storyteller (design specification §2.4–2.5), its fans winding down for 5 seconds as the warning. AIR shows it TRIPPED; AIR START restarts it |
 | At the start | The first sector's climate plant is running, part of the first plant room's starting load. The second sector is dark, so it makes no heat until the player powers it |
 | Humidity | Not modelled |
 
@@ -431,6 +432,8 @@ A purge is physical:
 | Duration | Real minutes, depending on the area's volume |
 | Power | Needs power at the climate plant and in the area purged: an unpowered area's dampers stay shut. A gas leak can therefore become a power task: restore the area's breaker, then purge |
 
+As built: a discharge floods its area over 20 seconds. The extract draws 25 m³ a second from an area taken as 3.5 m high, so a full discharge takes the area's volume divided by 25 seconds to clear, never under 2 minutes (a large storage set about 5). A purge without power is held, and runs on when power returns. At the environmental terminal, `GAS` lists every protected area of the sector with its detectors' reading (0.04 percent in normal air, 34 percent at a full discharge) and its state (NORMAL, DISCHARGE, DANGER, PURGING with the time left, PURGE HELD); `PURGE AREA` starts a purge. In the gassed area, from the pre-discharge warning until the discharge is over, a red beacon turns at the ceiling and the sounder pulses; the beacon turns as long as gas remains, and a cold white haze hangs in the area, thinning as it is purged.
+
 ### 9.3 Layout
 
 | Part | Description |
@@ -438,7 +441,7 @@ A purge is physical:
 | Plant hall | Air handling units the size of shipping containers, ducts rising into the ceiling, chillers and pumps |
 | Control booth | A small room holding the environmental terminal |
 
-As built: one hall, 4.2 m high, with the booth (6.25 × 3.75 m) walled off in one corner and opening into it. Two to four air handling units (12.2 × 2.44 × 2.59 m, on plinths, access panels down their sides) lie along the long axis at the far end, each with a duct rising into a main duct across the hall; a painted walkway runs along their ends. Up to three chillers, each with its pump on a skid and chilled-water pipes rising to the ceiling, stand beside the booth. Until the gas hazard exists, the environmental terminal starts up showing every area normal (CO₂ 0.04 percent), each air handling unit running, and no purge in progress; nothing can yet be controlled from it. The fans drone while the climate plant has power and fall silent when its breaker is off.
+As built: one hall, 4.2 m high, with the booth (6.25 × 3.75 m) walled off in one corner and opening into it. Two to four air handling units (12.2 × 2.44 × 2.59 m, on plinths, access panels down their sides) lie along the long axis at the far end, each with a duct rising into a main duct across the hall; a painted walkway runs along their ends. Up to three chillers, each with its pump on a skid and chilled-water pipes rising to the ceiling, stand beside the booth. The environmental terminal starts up naming its commands. The fans drone while the climate plant has power and fall silent when its breaker is off.
 
 ### 9.4 Character
 
@@ -698,7 +701,7 @@ As built: the room is 21 m by 12.5 m with its walls (about 19 m by 10 m inside),
 |---|---|
 | Signage | The sign naming the sectors on either side, and the designation of the gate |
 | Dimensions | The sizes and door time as built, to be confirmed in play |
-| Later | Lockdowns (design specification §2.4) sealing a sector at its gates |
+| Lockdowns | A sector lockdown (design specification §2.4) closes and locks every gate of the sector for 5–8 minutes, after a klaxon and 10 seconds of amber lamps |
 
 ## 19. Open questions
 

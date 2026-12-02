@@ -34,6 +34,9 @@ var breaker_sound: AudioStreamPlayer3D
 var generators := {}
 ## The live screens of a storage set's terminals, in a storage set.
 var storage_pool: StoragePool
+## In a storage set: hall number -> the hall's section, an Area of its own (its lights, dim screens
+## and breaker box) on the hall's circuit.
+var sections := {}
 ## Doors between the area's own rooms, as laid out (layout.inner_doors), in the same order.
 var inner_doors: Array[SlidingDoor] = []
 ## The large door of a sector gate, in a gate.
@@ -168,4 +171,37 @@ func show_air_units(running: Dictionary) -> void:
 		if not running.get(number, false):
 			sound.stop()
 		elif not sound.playing:
+			sound.pitch_scale = 1.0
 			sound.play(sound.get_meta("offset", 0.0))
+
+
+## The warning of an air handling unit's fault: its fans wind down over the given seconds.
+func wind_down(number: int, seconds: float) -> void:
+	if air_units.has(number) and air_units[number].playing:
+		create_tween().tween_property(air_units[number], "pitch_scale", 0.3, seconds)
+
+
+## The warning of a breaker or unit trip: the lights flicker and the hum dips for the given seconds.
+func flicker(seconds: float) -> void:
+	if not powered:
+		return
+	var tween := create_tween()
+	var elapsed := 0.0
+	while elapsed < seconds:
+		var gap := randf_range(0.04, 0.3)
+		tween.tween_callback(_show_lights.bind(randf() < 0.6))
+		tween.tween_interval(gap)
+		elapsed += gap
+	tween.tween_callback(func() -> void: _show_lights(powered))
+	for sound in sounds:
+		var dip := create_tween()
+		var volume := sound.volume_db
+		dip.tween_property(sound, "volume_db", volume - 10.0, seconds * 0.5)
+		dip.tween_property(sound, "volume_db", volume, seconds * 0.5)
+
+
+func _show_lights(on: bool) -> void:
+	for light in lights:
+		light.visible = on and powered
+	for material in lamp_materials:
+		material.emission_energy_multiplier = material.get_meta("energy") if on and powered else 0.0

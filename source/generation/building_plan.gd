@@ -160,6 +160,16 @@ func occupies(area: Dictionary, level: int) -> bool:
 	return level >= area["level"] and level < area["level"] + area["levels"]
 
 
+## The area at a point of the world (feet height), or -1.
+func area_at(point: Vector3) -> int:
+	var cell := Vector2i(floori(point.x / AreaLayout.CELL_SIZE), floori(point.z / AreaLayout.CELL_SIZE))
+	var level := floori((point.y + 0.5) / STOREY_HEIGHT)
+	for area in areas:
+		if occupies(area, level) and area["footprint"].has_point(cell):
+			return area["id"]
+	return -1
+
+
 func areas_on(level: int) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
 	for area in areas:
@@ -250,8 +260,31 @@ func _place() -> void:
 	# ponytail: no ring yet; with two sectors there can be none. Closing the chain where its ends
 	# are neighbours (at a chance, never as a rule) waits on more sectors.
 	_draw_districts()
+	_check_start()
 	_lock_locked_kinds()
 	_lock_control_room_door()
+
+
+## Fewest halls in a storage set (AreaLayout: three columns of two rows at the least).
+const FEWEST_HALLS := 6
+
+
+## Every seed can be started from nothing (design specification section 2.3): with only the first
+## plant room's starting units on line, and the first sector's control room, climate plant and
+## battery rooms on, there is room left for the junctions and one hall of any storage set of that
+## sector. A unit's release key always lies on a storage terminal of its own sector, so one can be
+## read and run, and the supply raised. Placement fails otherwise.
+func _check_start() -> void:
+	var supply := AreaLayout.PLANT_UNITS_RUNNING * PowerSystem.UNIT_RATING
+	var kept := 0.0
+	for area in areas:
+		if area["sector"] == 0 and area["kind"] in ["control_room", "climate_plant", "battery_room"]:
+			kept += PowerSystem.area_load(area)
+	for area in areas:
+		if area["sector"] == 0 and area["kind"] == "storage_set":
+			var whole := PowerSystem.area_load(area)
+			if kept + whole * (1.0 - PowerSystem.HALL_SHARE) + whole * PowerSystem.HALL_SHARE / FEWEST_HALLS > supply:
+				_failed = true
 
 
 ## The kinds each sector is to hold, besides its first area (and, in the first, the control room and

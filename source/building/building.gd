@@ -23,6 +23,8 @@ var power: PowerSystem
 var archive: Archive
 ## Temperatures, air handling and chillers (docs/area_design.md section 9.1.1).
 var climate: ClimateSystem
+## The hazards and when they happen (design specification sections 2.4 and 2.5).
+var storyteller: Storyteller
 ## Floor strips: "id:level" -> segments to paint (see FloorStrips).
 var strips := {}
 ## "id:level" -> Area node, for the areas built at present.
@@ -61,12 +63,19 @@ func _init(building_plan: BuildingPlan) -> void:
 	archive.overheated = func(id: int) -> bool: return climate.tripped.has(id)
 	climate.changed.connect(_show_climate)
 	climate.warned.connect(_warn)
+	storyteller = Storyteller.new(plan, power, climate, archive)
+	add_child(storyteller)
+	storyteller.warning.connect(_on_hazard_warning)
+	storyteller.started.connect(func(_h: Dictionary) -> void: _show_hazards())
+	storyteller.ended.connect(func(_h: Dictionary) -> void: _show_hazards())
 	strips = FloorStrips.compute(plan)
 	AreaBuilder.prepare()
 
 
 ## The lifts stand from the start, whether or not their core is built: each holds its own state.
 func _ready() -> void:
+	if player != null:
+		storyteller.where = func() -> Vector3: return player.global_position
 	var cell_size := AreaLayout.CELL_SIZE
 	for core in plan.areas:
 		var placements: Array = []
@@ -210,6 +219,8 @@ func _build(area: Dictionary, level: int, layout: AreaLayout = null, surfaces: A
 		node.gate_door.player = player
 		node.gate_door.locked = area.get("locked", false)
 		node.gate_door.serial = archive.gate_serials.get(area["id"], 0)
+		node.gate_door.klaxon_stream = AreaBuilder.klaxon_stream()
+		node.gate_door.lockdown = storyteller.gate_state(area["id"])
 	for i in node.inner_doors.size():
 		var door := node.inner_doors[i]
 		door.player = player
@@ -222,6 +233,12 @@ func _build(area: Dictionary, level: int, layout: AreaLayout = null, surfaces: A
 	# The circuit of this level: the area's own, or for a core, the level's.
 	var circuit := power.circuit(id, level)
 	node.breaker_operated.connect(func() -> void: _operate_breaker(circuit, node))
+	# A storage set's halls, each on its own circuit fed through the set's.
+	for hall: int in node.sections:
+		var section: Area = node.sections[hall]
+		var hall_circuit := PowerSystem.hall_circuit(id, hall)
+		section.breaker_operated.connect(func() -> void: _operate_breaker(hall_circuit, section))
+		section.label_feeder(power.feeder_name(hall_circuit))
 	var applications: Array = archive.application_terminals.get(id, []).duplicate()
 	for terminal in node.terminals:
 		if Archive.TERMINAL_PREFIX.has(area["kind"]):
@@ -232,6 +249,8 @@ func _build(area: Dictionary, level: int, layout: AreaLayout = null, surfaces: A
 			power.attach_terminal(terminal, id)
 		if terminal.designation == "ENVIRONMENTAL TERMINAL":
 			climate.attach_terminal(terminal, id)
+		if terminal.designation == "BASE TERMINAL":
+			storyteller.attach_terminal(terminal)
 	if node.storage_pool != null:
 		node.storage_pool.player = player
 		node.storage_pool.archive = archive
@@ -239,11 +258,8 @@ func _build(area: Dictionary, level: int, layout: AreaLayout = null, surfaces: A
 		node.label_feeder(power.feeder_name(circuit))
 	for pack: String in archive.packs:
 		var home: Dictionary = archive.packs[pack]
-		if home["area"] == id and home["location"] == "HOME":
-			var pickup := Pickup.new()
-			pickup.position = home["position"]
-			pickup.take = func() -> bool: return archive.pick_up(pack)
-			node.add_child(pickup)
+		if home["area"] == id and home["location"] == "HOME" and home.get("level", area["level"]) == level:
+			_add_pickup(node, pack)
 	for number: int in archive.unit_serials:
 		node.label_unit(number, archive.unit_serials[number])
 	if not layout.frame_slots.is_empty():
@@ -266,6 +282,34 @@ func _build(area: Dictionary, level: int, layout: AreaLayout = null, surfaces: A
 	built[_key(area, level)] = node
 	_show_power(circuit, node)
 	_show_climate_in(id, node)
+	_show_gas_in(id, node)
+
+
+func _add_pickup(node: Area, pack: String) -> void:
+	var pickup := Pickup.new()
+	pickup.position = archive.packs[pack]["position"]
+	pickup.take = func() -> bool: return archive.pick_up(pack)
+	node.add_child(pickup)
+
+
+## The player has died: every pack carried is laid down where they fell.
+func drop_carried(point: Vector3) -> void:
+	var id := plan.area_at(point)
+	if id < 0:
+		id = plan.areas[0]["id"]
+		point = area_origin(plan.areas[0], 0) + AreaLayout.for_area(plan, plan.areas[0], 0).player_position
+	var level := clampi(floori((point.y + 0.5) / BuildingPlan.STOREY_HEIGHT), plan.areas[id]["level"], plan.areas[id]["level"] + plan.areas[id]["levels"] - 1)
+	var origin := area_origin(plan.areas[id], level)
+	var offset := 0
+	for pack: String in archive.packs:
+		if archive.packs[pack]["location"] != "CARRIED":
+			continue
+		# Side by side, a little apart, on the floor.
+		var at := Vector3(point.x - origin.x + offset * 0.45, 0.0, point.z - origin.z)
+		offset += 1
+		archive.drop(pack, id, level, at)
+		if built.has(_key(plan.areas[id], level)):
+			_add_pickup(built[_key(plan.areas[id], level)], pack)
 
 
 func _free(key: String) -> void:
@@ -293,6 +337,13 @@ func _show_power(id: int, node: Area) -> void:
 	node.set_breaker(power.closed.get(id, true))
 	node.set_powered(power.live(id))
 	node.set_supply(power.supplied(id))
+	if not node.sections.is_empty():
+		var halls := {}
+		for hall: int in node.sections:
+			var hall_circuit := PowerSystem.hall_circuit(id, hall)
+			_show_power(hall_circuit, node.sections[hall])
+			halls[hall] = power.live(hall_circuit)
+		node.storage_pool.show_power(halls, node.overheated)
 	for unit in power.units:
 		node.show_unit(unit["number"], unit["state"], unit["stage"])
 
@@ -315,6 +366,8 @@ func _make_door(doorway: Dictionary) -> SlidingDoor:
 	var cell: Vector2i = doorway["cell"]
 	var door := SlidingDoor.new()
 	door.locked = doorway["locked"]
+	door.klaxon_stream = AreaBuilder.klaxon_stream()
+	door.lockdown = storyteller.doorway_state(plan.doorways.find(doorway))
 	door.serial = archive.door_serials.get(plan.doorways.find(doorway), 0)
 	door.room_names = [plan.areas[doorway["b"]]["designation"], plan.areas[doorway["a"]]["designation"]]
 	door.player = player
@@ -399,15 +452,79 @@ func _letter_board(node: Area) -> void:
 
 
 ## Shows the climate in every area built: its dial, its equipment tripped or working, and in a
-## climate plant, which units' fans turn.
+## climate plant, which units' fans turn; and the gas alarms.
 func _show_climate() -> void:
 	for key: String in built:
 		_show_climate_in(int(key.get_slice(":", 0)), built[key])
+		_show_gas_in(int(key.get_slice(":", 0)), built[key])
+
+
+## A hazard's warning: lights flicker before a trip, fans wind down before a fault; doors and gas
+## alarms show their state.
+func _on_hazard_warning(hazard: Dictionary) -> void:
+	var seconds: float = hazard["remaining"]
+	for key: String in built:
+		var id := int(key.get_slice(":", 0))
+		var circuit := power.circuit(id, int(key.get_slice(":", 1)))
+		match hazard["kind"]:
+			"breaker":
+				if circuit == hazard["target"]:
+					built[key].flicker(seconds)
+				# A hall flickers with its own breaker, or with the set's, which feeds it.
+				for hall: int in built[key].sections:
+					if hazard["target"] in [circuit, PowerSystem.hall_circuit(id, hall)]:
+						built[key].sections[hall].flicker(seconds)
+			"unit_trip":
+				if power.has_breaker(circuit) and power._head(circuit) == hazard["target"]:
+					built[key].flicker(seconds)
+					for section: Area in built[key].sections.values():
+						section.flicker(seconds)
+			"climate":
+				if id == hazard["target"]:
+					built[key].wind_down(climate.units[id][hazard["unit"]]["number"], seconds)
+	_show_hazards()
+
+
+## Every door, gate and gas alarm standing, as the hazards now have them.
+func _show_hazards() -> void:
+	for index: int in doors:
+		doors[index].set_lockdown(storyteller.doorway_state(index))
+	for key: String in built:
+		var node: Area = built[key]
+		if node.gate_door != null:
+			node.gate_door.set_lockdown(storyteller.gate_state(int(key.get_slice(":", 0))))
+		_show_gas_in(int(key.get_slice(":", 0)), node)
+
+
+## The gas alarm of an area: sounding from the pre-discharge warning until the discharge is over, its
+## beacons turning while there is gas.
+func _show_gas_in(id: int, node: Area) -> void:
+	var warned := storyteller.hazards.any(func(h: Dictionary) -> bool: return h["kind"] == "gas" and h["target"] == id and h["phase"] == "WARNING")
+	var gas: float = climate.gas.get(id, 0.0)
+	var alarm: GasAlarm = node.get_node_or_null("GasAlarm")
+	if alarm == null:
+		if not warned and gas <= 0.0:
+			return
+		alarm = GasAlarm.new()
+		alarm.name = "GasAlarm"
+		var footprint: Rect2i = plan.areas[id]["footprint"]
+		alarm.size = Vector2(footprint.size) * AreaLayout.CELL_SIZE
+		alarm.position = Vector3(alarm.size.x, 0.0, alarm.size.y) * 0.5
+		alarm.sounder_stream = AreaBuilder.sounder_stream()
+		node.add_child(alarm)
+	alarm.show_state(warned or climate.discharging.has(id), gas)
+	if not warned and gas <= 0.0:
+		alarm.name = "GasAlarmSilenced"
+		alarm.queue_free()
 
 
 func _show_climate_in(id: int, node: Area) -> void:
 	node.show_temperature(climate.temperature.get(id, ClimateSystem.AMBIENT))
 	node.set_overheated(climate.tripped.has(id))
+	for section: Area in node.sections.values():
+		section.show_temperature(climate.temperature.get(id, ClimateSystem.AMBIENT))
+	if not node.sections.is_empty():
+		node.storage_pool.show_power(node.storage_pool.hall_powered, node.overheated)
 	if climate.units.has(id):
 		var running := {}
 		for i in climate.units[id].size():

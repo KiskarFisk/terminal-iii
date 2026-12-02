@@ -9,7 +9,7 @@ extends Node3D
 const POOL_SIZE := 6
 const UPDATE_INTERVAL := 0.25
 
-## Terminal number -> {"position", "yaw", "screens": MultiMesh, "index": int}.
+## Terminal number -> {"position", "yaw", "screens": MultiMesh, "index": int, "hall": int}.
 var placements := {}
 var player: Node3D
 var archive: Archive
@@ -17,6 +17,10 @@ var archive: Archive
 var slots: Array[Terminal] = []
 var _at: Array[int] = []
 var _since := UPDATE_INTERVAL
+## Hall -> whether its circuit is live; and whether the set is shut down by heat (set by the
+## building). A pool terminal works while it stands in a live hall of a set that is not.
+var hall_powered := {}
+var overheated := false
 
 
 func _ready() -> void:
@@ -27,7 +31,18 @@ func _ready() -> void:
 		add_child(terminal)
 		slots.append(terminal)
 		_at.append(-1)
-		get_parent().terminals.append(terminal)
+
+
+## Each hall's power and the heat: every pool terminal on or off accordingly.
+func show_power(powered: Dictionary, hot: bool) -> void:
+	hall_powered = powered
+	overheated = hot
+	for i in slots.size():
+		_power_slot(i)
+
+
+func _power_slot(i: int) -> void:
+	slots[i].set_powered(_at[i] >= 0 and hall_powered.get(placements[_at[i]]["hall"], false) and not overheated)
 
 
 func _process(delta: float) -> void:
@@ -74,6 +89,7 @@ func _assign(number: int) -> Terminal:
 	terminal.reassign(identifier, ["STORAGE TERMINAL " + identifier, "SYSTEM READY. TYPE HELP FOR A LIST OF COMMANDS.", ""])
 	if archive != null:
 		archive.attach_terminal(terminal, identifier)
+	_power_slot(chosen)
 	return terminal
 
 

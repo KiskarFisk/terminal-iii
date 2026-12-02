@@ -10,6 +10,7 @@ var player: Player
 var building_seed: int
 var environment: Environment
 var power: PowerSystem
+var storyteller: Storyteller
 ## NAME -> {"handler": Callable, "syntax": String, "summary": String}
 var commands: Dictionary = {}
 
@@ -28,6 +29,8 @@ func _ready() -> void:
 	_register("FOG", _command_fog, "FOG [ON|OFF]", "TOGGLE THE FOG THROUGHOUT THE BUILDING")
 	_register("UNIT", _command_unit, "UNIT N RELEASE|ONLINE", "RELEASE GENERATING UNIT N FOR SERVICE, OR BRING IT ON LINE AT ONCE")
 	_register("FREEPOWER", _command_free_power, "FREEPOWER [ON|OFF]", "TOGGLE FREE POWER: ANY BREAKER CLOSES AND LIGHTS ITS AREA, WHATEVER THE SUPPLY OR FEED")
+	_register("HAZARD", _command_hazard, "HAZARD [ON|OFF|KIND]",
+		"REPORT THE STORYTELLER, TURN IT ON OR OFF, OR START A HAZARD NOW (BREAKER, UNIT_TRIP, LOCKDOWN, SECTOR_LOCKDOWN, GAS, CLIMATE)")
 
 	_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_panel.custom_minimum_size = Vector2(0, 360)
@@ -177,3 +180,31 @@ func _command_free_power(arguments: PackedStringArray) -> String:
 	else:
 		return "SYNTAX: " + commands["FREEPOWER"]["syntax"]
 	return "FREEPOWER " + ("ON" if power.unlimited else "OFF")
+
+
+## With no argument, the storyteller's state; ON or OFF; or a kind, started now near the player
+## (the fairness test still applies, the stage of the game and the cooldown do not).
+func _command_hazard(arguments: PackedStringArray) -> String:
+	if arguments.is_empty():
+		var lines := ["TENSION %d  COOLDOWN %d S  %s" % [storyteller.tension, maxf(storyteller.cooldown, 0.0), "ON" if storyteller.enabled else "OFF"]]
+		for hazard in storyteller.hazards:
+			lines.append("%s %s %s %d S" % [hazard["kind"].to_upper(), hazard["target"], hazard["phase"], hazard["remaining"]])
+		return "\n".join(lines)
+	var word := arguments[0].to_upper()
+	if word in ["ON", "OFF"]:
+		storyteller.enabled = word == "ON"
+		return "STORYTELLER " + word
+	var kind := word.to_lower()
+	if not Storyteller.KINDS.has(kind):
+		return "SYNTAX: " + commands["HAZARD"]["syntax"]
+	var here := storyteller.plan.area_at(player.global_position)
+	if here < 0:
+		return "NOT IN AN AREA"
+	var reach := storyteller._reach(here, storyteller._sealed({}))
+	var choices := storyteller.candidates(here, reach, true).filter(func(c: Dictionary) -> bool: return c["kind"] == kind)
+	choices.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["weight"] > b["weight"])
+	for choice: Dictionary in choices:
+		var hazard := {"kind": kind, "target": choice["target"], "unit": choice["unit"]}
+		if storyteller.begin(hazard):
+			return "%s STARTED: %s" % [word, hazard["target"]]
+	return "NO FAIR %s HERE" % word

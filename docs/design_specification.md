@@ -59,8 +59,8 @@ As much as possible is diegetic: every mechanism exists in the world and makes s
 | Diegesis | Everything as diegetic as possible (§1.4) |
 | Terminal interaction | In the manner of TERMINAL and TERMINAL II |
 | Power | Breaker box per area, switched in person; limited supply; some areas daisy-chained; power terminal shows draw and manages generation (§2.3) |
-| Hazards | Power outages, lockdowns, poison gas leaks; some areas locked from the outset (§2.4) |
-| Storyteller | An AI storyteller chooses when and where hazards happen (§2.5) |
+| Hazards | Breaker and battery room trips, area and sector lockdowns, poison gas leaks, climate faults, each with a warning; death returns the player to the control room without what they carried; some areas locked from the outset (§2.4) |
+| Storyteller | An AI storyteller chooses when and where hazards happen, paced by tension and escalating with work orders completed; not seeded (§2.5) |
 | File speeds | Accurate and realistic for old, robust equipment, however long that makes things take (§2.2.4) |
 | Time while program is closed | Does not pass; running transfers pause and resume on start-up |
 | Archipelago | Not supported |
@@ -172,7 +172,8 @@ The building has a power system.
 
 | Element | Rule |
 |---|---|
-| Breaker boxes | Every area has one |
+| Breaker boxes | Every area has one. A storage set has one for its junctions and corridors (beside its first doorway) and one for each hall: each hall is a circuit of its own, fed through the set's, so a large set can be powered hall by hall (`docs/area_design.md` §2.2) |
+| Starting from nothing | Every seed can be started from nothing: with only the first plant room's two starting units on line and the first sector's control room, climate plant and battery rooms on, there is always room for the junctions and one hall of any storage set of that sector, where the release keys of that sector's units lie. The plan is placed again otherwise |
 | Supply | Limited: there is only enough power for some of the areas at once. Each plant room is a separate supply for the districts it serves (at most three battery rooms); every unit is rated 500 kW and every plant room has six, and the plan keeps each plant room's districts within its 3 MW, so that with all its units on line a plant room meets the whole load of its districts. Each area draws a load set by its kind and floor area (a storage set comes to about 2 kW per storage terminal). A breaker refuses to close when the load it would bring on would exceed the supply of the plant room serving it: it clunks and its red lamp flashes, and nothing else changes |
 | Daisy chains | Some areas are chained together: a downstream area's breaker is fed through an upstream area, so it can be powered only while the upstream area is. A district's battery and switchgear room heads its chains (`docs/area_design.md` §14). The chains are shown, not guessed: every breaker box carries a FED FROM plate naming the area feeding it, and beside its ON lamp (the area's circuit is live) a SUPPLY lamp, lit while the feeding area is live, so a dark area with a lit SUPPLY lamp needs its own breaker closed and one with a dark SUPPLY lamp is cut off further up. CIRCUITS at the power terminal lists them all |
 | Breakers | Each breaker box has one switch for the whole area, operated in person with E. Switching it off cuts every powered thing in the area at once: fixtures, indicator lamps, terminals (a terminal restarts from a cleared screen when power returns). Turning on power to more areas is a principal means of reaching more of the building. Because supply is limited, switching areas off to free power for others is necessary at points. The player cannot lock themselves out: an area's breaker is inside that area, so the player is always beside it when switching it off and can switch it back on, and any route walked afterwards was walked without that power and can be walked back |
@@ -194,11 +195,20 @@ An unpowered area loses:
 
 ### 2.4 Hazards and locks
 
-| Hazard | Effect | Resolved by |
-|---|---|---|
-| Power outage | One or more areas suddenly lose power | Restoring power at each area's breaker box |
-| Lockdown | An area's doors close, sealing it off; the player may be shut in or shut out | Ends when its timer expires; the timer can be shortened from the base terminal (§4.2) |
-| Poison gas leak | Carbon dioxide from the fire suppression system (a valve fault or unwanted discharge) fills a specific area, after a pre-discharge alarm and a delay of about 30 seconds. Breathing it kills the player after a short time | Purging the area from the environmental terminal in the climate plant (§4.2), which takes minutes and needs power both in the area and at the climate plant (`docs/area_design.md` §8–9) |
+| Hazard | Warning | Effect | Resolved by |
+|---|---|---|---|
+| Breaker trip | The area's lights flicker and the hum dips for 3–5 seconds | One area loses power | Closing the area's breaker again at its breaker box |
+| Battery room trip | The lights of the floor flicker and the hum dips for 3–5 seconds | A battery and switchgear room's incoming breaker trips: the room and every area it feeds (that floor of its sector) lose power | Closing the breaker again at the battery room's breaker box (§2.3) |
+| Area lockdown | A klaxon; the area's door lamps turn amber for 10 seconds before the doors close | An area's doors close and lock, sealing it off; the player may be shut in or shut out. Lasts 2–4 minutes | Its timer expiring; the timer can be shortened from the base terminal (§4.2) |
+| Sector lockdown | As for an area lockdown, at every gate of the sector | Every gate of a sector closes and locks. Lasts 5–8 minutes. Rare | As for an area lockdown |
+| Poison gas leak | The pre-discharge alarm: sounder, beacons and a delay of about 30 seconds (`docs/area_design.md` §8) | Carbon dioxide from the fire suppression system (a valve fault or unwanted discharge) fills a specific area. Closed doors hold it in | Purging the area from the environmental terminal in the climate plant (§4.2), which takes minutes and needs power both in the area and at the climate plant (`docs/area_design.md` §8–9) |
+| Climate fault | An air handling unit's fans wind down | The unit trips by itself; its zone warms, and at 35 °C the zone's equipment overheats (`docs/area_design.md` §9.1.1). Never harms the player | Restarting it from the environmental terminal (AIR START), which needs power at the climate plant |
+
+**Gas.** After about 10 seconds in the gas the edges of the view darken and the player's breathing labours; after about 40 seconds of exposure in all, the player dies. Out of the gas, the exposure falls back to nothing over about 20 seconds.
+
+**Death.** The player wakes in the control room. The building carries on as it was: transfers keep running and hazards play out. Whatever the player was carrying (disk packs, tapes) is dropped where the player fell, to be fetched again.
+
+As built: exposure builds at 1.5 times the gas's share of a full discharge a second (at least 0.2, at most 1); gas below a tenth of a full discharge does no harm. The darkness closes in from the edges between 10 and 40 seconds, with laboured breathing growing louder and quicker; at death the view goes black and returns over 4 seconds in the control room. Packs carried are laid side by side on the floor where the player fell, kept in the save.
 
 Apart from lockdowns, some areas are locked from the outset, closed off by doors. Media vaults are always among them (`docs/area_design.md` §13). A locked area is opened with its access file, run through the access application on the base terminal (§2.2). The first area's locked door is one of these: it stays locked until access files exist.
 
@@ -215,7 +225,27 @@ Principles:
 3. **Relevance.** The choice of hazard and target area depends on the player's situation: where the player is, which areas are powered, what the player is trying to reach, and which transfers are running. A long transfer in progress is a natural moment for something to go wrong.
 4. **Escalation.** The pressure the storyteller applies grows as the game progresses.
 
-Warning signs before a hazard (sounds, flickering lights), the tension model's details, and whether the storyteller's choices are seeded are open (§7).
+| Aspect | Decision |
+|---|---|
+| Tension | One value from 0 to 100. Each hazard adds to it when it starts; it rises every second the player is in danger (in gas, shut in by a lockdown, or in an unlit area); it decays slowly while all is calm |
+| Starting a hazard | Considered only when tension is below about 30 and the cooldown since the last hazard has passed. Among the hazards that pass the fairness check, those on the player's way or on the route of a running transfer are preferred |
+| Escalation | Driven by work orders completed, not by time played: wandering makes nothing worse, progress does. As orders are completed the cooldown shortens, larger hazards (unit trips, sector lockdowns) become possible, and late on a non-lethal hazard may overlap another. Two lethal hazards never run at once |
+| Warning signs | Every hazard is preceded by a warning in the world (§2.4) |
+| Seed | The storyteller's choices are not tied to the building's seed: it reacts to the player. Its state (tension, cooldown, running hazards) is kept in the save |
+
+As built (`source/building/storyteller.gd`):
+
+| Subject | Rule |
+|---|---|
+| Tension | Added on starting: breaker trip 15, climate fault 10, area lockdown 20, gas 45, battery room trip 30, sector lockdown 35. Each second in danger: in gas +1, shut in +0.1, in an unlit area +0.05. Out of danger it falls by 2 a minute. A new hazard is considered below 30 |
+| Cooldown | 15 minutes with no work orders completed, falling evenly to 5 minutes at 10 completed. When nothing fair can be started it looks again after a minute |
+| Stages | Breaker trips, climate faults and area lockdowns from the start; gas after 2 work orders completed; battery room trips and sector lockdowns after 3. From 6, a non-lethal hazard may start while one other runs (at most two at once) |
+| Relevance | Each candidate is weighted by its kind (breaker 4, lockdown 3, gas 2, climate 2, battery room 1.5, sector lockdown 0.6), and three times over if its area is within three doorways of the player or on a running transfer (its two ends, and for a line every area of its route). Only areas the player can reach are candidates; battery room trips, sector lockdowns and climate faults are in the player's own sector |
+| Fairness | The hazard is applied to the power state and the doors; from the player's area, a search through doorways neither locked nor sealed, past gates neither locked nor sealed and never by goods lift (stairs need no power, so lifts are not counted), must reach: the breaker box of each trip; for gas, the sector's climate plant without passing through the gassed area, with the climate plant live and the gassed area's feeder live; for a climate fault, the climate plant. No lockdown seals an area with gas in it, and no gas is started in a sealed area. The test is made when the warning begins and again when it ends; failing at the end, the hazard is dropped |
+| Never targeted | Lockdowns: the control room (where lockdowns are released), the plant level, the gates (sealed only with their sector) and the service tunnels. Gas: the control room (where the player wakes) and the climate plants (where it is purged) |
+| Base terminal | `LOCKDOWN` lists the lockdowns in force and the time left; `LOCKDOWN RELEASE N` cuts one to 30 seconds |
+| Doors | Every door now has its lamp above it: dark on a door never locked, amber flashing with a klaxon through a lockdown's warning, red while sealed. A sealed door will not open; one standing open shuts once the player is clear of it. A sealed gate shuts (opening again rather than close on the player, then trying again) and will not be worked |
+| Development console | `HAZARD` reports the tension, cooldown and hazards; `HAZARD ON` / `OFF` turns the storyteller on or off; `HAZARD GAS` (or any kind) starts one now near the player, if fair, whatever the stage |
 
 ---
 
@@ -517,14 +547,14 @@ terminal-iii/
 | 7 | Terminals: remaining special terminals; the set of applications is decided (§4.2), more may be added; how much the base terminal reveals about locations |
 | 8 | Designation scheme: decided (§4.1). Still open: terminal placement rules; number of terminals |
 | 10 | Visual style, lighting, sound |
-| 11 | Hazards: lockdown durations; time to death in gas; further hazards |
+| 11 | Hazards: decided (§2.4): sizes, durations, warnings, gas exposure, death. Still open: further hazards |
 | 12 | Saving: decided (§2.2.4, rule 5) |
 | 13 | Areas: what distinguishes them; which areas must be on a different level |
 | 14 | Connections: proportions of each type; number of levels |
 | 15 | Lighting: effects of darkness beyond visibility; proportion of dark areas |
 | 16 | Wayfinding: how many areas have signs or strips; whether strips glow in dark areas; destination names |
 | 17 | Power: answered — supply, loads, release files and run-up of units (§2.2, §2.3). Still open: the scheme by which release file names are scrambled |
-| 18 | Storyteller: tension model; warning signs; whether its choices are seeded |
+| 18 | Storyteller: decided (§2.5): tension model, escalation, warning signs, not seeded |
 | 19 | Transfers: decided (§2.2.2): the switched network needs power at source, destination and a transmission room; a broken transfer restarts |
 | 20 | Equipment: decided (§2.2.4): 1970s classes, their rates and capacities, file sizes |
 | 21 | Data: total size; how files and sets are named and catalogued; consequences of moving rather than copying |

@@ -39,6 +39,14 @@ static func build(layout: AreaLayout, surfaces: Array = []) -> Area:
 	body.add_child(shape)
 	area.add_child(body)
 
+	# Each hall of a storage set is a section on its own circuit, with its own breaker box.
+	for breaker in layout.storage_breakers:
+		var section := Area.new()
+		section.name = "Hall%d" % breaker["hall"]
+		area.sections[breaker["hall"]] = section
+		area.add_child(section)
+		var outward: Vector3 = breaker["outward"]
+		_build_breaker_box(section, breaker["position"] - outward * 0.06 + Vector3(0.0, 1.4, 0.0), outward)
 	_add_fixtures(area, layout)
 	for exit in layout.exits:
 		if exit.has("doorway"):
@@ -97,17 +105,6 @@ static func _add_fog(area: Area, layout: AreaLayout) -> void:
 static func _add_storage_terminals(area: Area, layout: AreaLayout) -> void:
 	if layout.storage_terminals.is_empty():
 		return
-	var glow := StandardMaterial3D.new()
-	glow.albedo_color = Color(0.02, 0.02, 0.02)
-	glow.roughness = 0.35
-	glow.emission_enabled = true
-	glow.emission = Terminal.phosphor_colour("P39")
-	glow.emission_energy_multiplier = 0.2
-	glow.set_meta("energy", 0.2)
-	area.lamp_materials.append(glow)
-	var screen := QuadMesh.new()
-	screen.size = Vector2(Terminal.SCREEN_SIZE, Terminal.SCREEN_SIZE)
-	screen.material = glow
 	var collision := BoxShape3D.new()
 	collision.size = Terminal.COLLISION_SIZE
 
@@ -118,6 +115,18 @@ static func _add_storage_terminals(area: Area, layout: AreaLayout) -> void:
 		halls.get_or_add(terminal["hall"], []).append(terminal)
 	for hall: int in halls:
 		var placements: Array = halls[hall]
+		# The dim screens of a hall are on its section's circuit.
+		var glow := StandardMaterial3D.new()
+		glow.albedo_color = Color(0.02, 0.02, 0.02)
+		glow.roughness = 0.35
+		glow.emission_enabled = true
+		glow.emission = Terminal.phosphor_colour("P39")
+		glow.emission_energy_multiplier = 0.2
+		glow.set_meta("energy", 0.2)
+		area.sections.get(hall, area).lamp_materials.append(glow)
+		var screen := QuadMesh.new()
+		screen.size = Vector2(Terminal.SCREEN_SIZE, Terminal.SCREEN_SIZE)
+		screen.material = glow
 		for part: Dictionary in Terminal.CASING_PARTS:
 			var box := BoxMesh.new()
 			box.size = part["size"]
@@ -139,7 +148,7 @@ static func _add_storage_terminals(area: Area, layout: AreaLayout) -> void:
 			shape.transform = Transform3D(Basis(Vector3.UP, placement["yaw"]), placement["position"]).translated_local(Terminal.COLLISION_CENTRE)
 			body.add_child(shape)
 			numbers.append(placement["number"])
-			pool.placements[placement["number"]] = {"position": placement["position"], "yaw": placement["yaw"], "screens": screens.multimesh, "index": i}
+			pool.placements[placement["number"]] = {"position": placement["position"], "yaw": placement["yaw"], "screens": screens.multimesh, "index": i, "hall": hall}
 		body.set_meta("storage_pool", pool)
 		body.set_meta("storage_numbers", numbers)
 		area.add_child(body)
@@ -313,16 +322,18 @@ static func _add_fixtures(area: Area, layout: AreaLayout) -> void:
 			_add_high_bay(area, layout, centre + Vector3.UP * h, energy)
 			continue
 		var colour: Color = fixture.get("colour", FIXTURE_COLOUR)
+		# A hall's fixtures are on its section's circuit.
+		var target: Area = area.sections.get(fixture.get("section", 0), area)
 		if fixture.get("dead", false):
 			# A dead tube: the fitting is there, dark.
 			var dark := _box(Vector3(1.2, 0.05, 0.15), colour.darkened(0.6))
 			dark.position = centre + Vector3(0.0, h - 0.025, 0.0)
 			area.add_child(dark)
 			continue
-		var strip := _powered_box(area, Vector3(1.2, 0.05, 0.15), colour, 3.4 * energy)
+		var strip := _powered_box(target, Vector3(1.2, 0.05, 0.15), colour, 3.4 * energy)
 		strip.position = centre + Vector3(0.0, h - 0.025, 0.0)
 		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		area.add_child(strip)
+		target.add_child(strip)
 
 		var light := OmniLight3D.new()
 		light.position = centre + Vector3(0.0, h - 0.15, 0.0)
@@ -330,14 +341,17 @@ static func _add_fixtures(area: Area, layout: AreaLayout) -> void:
 		light.light_energy = energy
 		light.omni_range = 6.5
 		light.shadow_enabled = true
+		# A smaller depth bias than the default, so thin things (doors) meeting a wall let no light slip past
+		# them; smaller still and the walls show shadow acne.
+		light.shadow_bias = 0.04
 		# ponytail: distance fade culls far lights; switch to per-area light pooling if the frame budget suffers.
 		light.distance_fade_enabled = true
 		light.distance_fade_begin = layout.light_fade_distance
 		light.distance_fade_length = 6.0
 		# Shadows stop at the general distance even where the light reaches further (storage sets).
 		light.distance_fade_shadow = minf(layout.light_fade_distance, 22.0)
-		area.add_child(light)
-		area.lights.append(light)
+		target.add_child(light)
+		target.lights.append(light)
 
 
 ## A high-bay mercury-vapour lamp hanging on a rod from the ceiling point given, in its cold
@@ -370,6 +384,7 @@ static func _add_high_bay(area: Area, layout: AreaLayout, ceiling: Vector3, ener
 	light.light_energy = 2.2 * energy
 	light.omni_range = 16.0
 	light.shadow_enabled = true
+	light.shadow_bias = 0.04
 	light.distance_fade_enabled = true
 	light.distance_fade_begin = layout.light_fade_distance
 	light.distance_fade_length = 6.0
@@ -412,9 +427,14 @@ static func _add_breaker_box(area: Area, beside_exit: Dictionary) -> void:
 	var point: Vector3 = placement[0]
 	var outward: Vector3 = placement[1]
 	var right := outward.cross(Vector3.UP)
+	_build_breaker_box(area, point + right * 0.85 - outward * 0.06 + Vector3(0.0, 1.4, 0.0), outward)
+
+
+## The breaker box of an area (or a section of one) at a point, its back to the wall facing outward.
+static func _build_breaker_box(area: Area, at: Vector3, outward: Vector3) -> void:
 	var breaker_box := Node3D.new()
 	breaker_box.name = "BreakerBox"
-	breaker_box.position = point + right * 0.85 - outward * 0.06 + Vector3(0.0, 1.4, 0.0)
+	breaker_box.position = at
 	_face_wall(breaker_box, outward)
 	area.add_child(breaker_box)
 
@@ -788,6 +808,46 @@ static var _hiss: AudioStreamWAV = null
 static var _fan: AudioStreamWAV = null
 static var _hum: AudioStreamWAV = null
 static var _clunk: AudioStreamWAV = null
+static var _klaxon: AudioStreamWAV = null
+static var _sounder: AudioStreamWAV = null
+static var _breath: AudioStreamWAV = null
+
+
+## A lockdown's klaxon: a harsh horn alternating between two pitches each half second.
+static func klaxon_stream() -> AudioStreamWAV:
+	if _klaxon == null:
+		_klaxon = _synthesise(func(t: float) -> float:
+			var phase := TAU * (420.0 if fmod(t, 1.0) < 0.5 else 560.0) * t
+			return 0.45 * (sin(phase) + 0.35 * sin(3.0 * phase) + 0.2 * sin(5.0 * phase)))
+	return _klaxon
+
+
+## A gas alarm's sounder: a shrill tone pulsing, three tenths of a second on, two off.
+static func sounder_stream() -> AudioStreamWAV:
+	if _sounder == null:
+		_sounder = _synthesise(func(t: float) -> float:
+			var phase := TAU * 950.0 * t
+			return (0.5 * (sin(phase) + 0.3 * sin(3.0 * phase))) if fmod(t, 0.5) < 0.3 else 0.0)
+	return _sounder
+
+
+## Laboured breathing: a rasp of filtered noise drawn in and let out, about once every 1.5 seconds.
+static func breath_stream() -> AudioStreamWAV:
+	if _breath == null:
+		var noise := RandomNumberGenerator.new()
+		noise.seed = 6
+		var low := [0.0, 0.0]
+		var sample := func(t: float) -> float:
+			var cycle := fmod(t, 1.5) / 1.5
+			# In (sharper, higher) for the first part of the cycle, out (softer) for the rest.
+			var inhale := cycle < 0.45
+			var envelope := sin(PI * (cycle / 0.45 if inhale else (cycle - 0.45) / 0.55))
+			var white := noise.randf_range(-1.0, 1.0)
+			low[0] = lerpf(low[0], white, 0.35 if inhale else 0.15)
+			low[1] = lerpf(low[1], low[0], 0.5)
+			return envelope * (0.9 if inhale else 0.6) * (low[0] - 0.5 * low[1]) * 2.0
+		_breath = _synthesise(sample, 3.0)
+	return _breath
 
 
 ## The hum of electrical equipment: 100 Hz, with 50 Hz and 150 Hz beneath it.
@@ -1015,6 +1075,7 @@ static func _add_doorway_lamp(area: Area, layout: AreaLayout, exit: Dictionary) 
 	light.light_energy = 0.6
 	light.omni_range = 3.5
 	light.shadow_enabled = true
+	light.shadow_bias = 0.04
 	light.distance_fade_enabled = true
 	light.distance_fade_begin = 22.0
 	light.distance_fade_length = 6.0
@@ -1045,6 +1106,7 @@ static func _add_wall_lamp(area: Area, position: Vector3, yaw: float, energy: fl
 	light.light_energy = energy
 	light.omni_range = 6.0
 	light.shadow_enabled = true
+	light.shadow_bias = 0.04
 	light.distance_fade_enabled = true
 	light.distance_fade_begin = 22.0
 	light.distance_fade_length = 6.0
